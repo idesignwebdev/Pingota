@@ -7,6 +7,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.contrib.staticfiles.storage import staticfiles_storage
 from django.template.loader import get_template
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -19,6 +20,11 @@ from apps.tenants.models import Isp, MpesaConfig, Router, SubscriptionPlan
 from apps.web.admin_views import _daily_totals
 
 TEST_KEY = "ZMD6DO1R8ZmXwA-qxTiemkgDNI3ZqSWbaSyoZWCSe5Q="
+
+
+class StaticAssetTests(TestCase):
+    def test_favicon_static_url_is_available_without_collectstatic(self):
+        self.assertIn("favicon.svg", staticfiles_storage.url("favicon.svg"))
 
 
 def operator_for(

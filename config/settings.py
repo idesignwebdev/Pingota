@@ -233,7 +233,7 @@ CSP_FONT_SRC = env_list("CSP_FONT_SRC", "'self',https://fonts.gstatic.com,data:"
 # not do. Production (DEBUG off) gets hashed, compressed files.
 STATICFILES_STORAGE = (
     "django.contrib.staticfiles.storage.StaticFilesStorage"
-    if DEBUG
+    if DEBUG or TESTING
     else "whitenoise.storage.CompressedManifestStaticFilesStorage"
 )
 STORAGES = {
