@@ -107,6 +107,19 @@ def platform_only(request):
         raise Http404()
 
 
+def log_staff_action(isp, user, detail: str, *, grant=None, router=None) -> None:
+    """Record an operator/staff mutation with the acting username."""
+    actor = user.get_username() if user and getattr(user, "is_authenticated", False) else "system"
+    SessionEvent.objects.create(
+        isp=isp,
+        grant=grant,
+        router=router,
+        event="staff_action",
+        level="info",
+        detail=f"{actor}: {detail}"[:400],
+    )
+
+
 def _pct(numerator, denominator) -> int:
     if not denominator:
         return 0
@@ -337,6 +350,66 @@ def customers(request):
 
 
 @panel_required
+def pppoe_list(request):
+    isp = current_isp(request)
+    now = timezone.now()
+    subs = Customer.objects.filter(isp=isp).exclude(pppoe_username="").order_by("pppoe_username")
+    rows = []
+    for sub in subs[:200]:
+        grant = (
+            AccessGrant.objects.filter(customer=sub, service_type="pppoe", state="active", expires_at__gt=now)
+            .select_related("package", "router")
+            .first()
+        )
+        latest = grant or (
+            AccessGrant.objects.filter(customer=sub, service_type="pppoe")
+            .select_related("package", "router")
+            .order_by("-started_at")
+            .first()
+        )
+        rows.append({"customer": sub, "grant": grant, "latest": latest})
+    return render(
+        request,
+        "admin/pppoe.html",
+        {
+            "active_nav": "pppoe",
+            "isp": isp,
+            "rows": rows,
+            "pppoe_packages": isp.packages.filter(service_type="pppoe", is_active=True),
+            "routers": isp.routers.filter(enabled=True),
+        },
+    )
+
+
+@staff_required
+@require_POST
+def pppoe_add(request):
+    from apps.network.provisioning import ProvisioningDeferred, activate_grant, open_pppoe_grant
+
+    isp = current_isp(request)
+    username = (request.POST.get("username") or "").strip()[:60]
+    password = (request.POST.get("password") or "").strip()[:80]
+    phone = (request.POST.get("phone") or "").strip()[:24]
+    package = get_object_or_404(Package, pk=request.POST.get("package_id"), isp=isp, service_type="pppoe")
+    router = None
+    if request.POST.get("router_id"):
+        router = isp.routers.filter(pk=request.POST.get("router_id"), enabled=True).first()
+
+    if not username or not re.match(r"^[A-Za-z0-9._-]{2,60}$", username):
+        messages.error(request, "Enter a valid PPPoE username (letters, digits, ., _, -).")
+        return redirect("panel:pppoe")
+
+    grant = open_pppoe_grant(isp, username=username, package=package, router=router, phone=phone, password=password)
+    try:
+        activate_grant(grant, extend=True)
+        messages.success(request, f"PPPoE account '{username}' activated on router.")
+    except ProvisioningDeferred as exc:
+        messages.warning(request, f"PPPoE account '{username}' saved and queued: {exc}")
+    log_staff_action(isp, request.user, f"Provisioned PPPoE user '{username}' ({package.name})", grant=grant, router=grant.router)
+    return redirect("panel:pppoe")
+
+
+@panel_required
 def packages(request):
     isp = current_isp(request)
     items = isp.packages.all()
@@ -352,6 +425,8 @@ def package_form(request, package_id=None):
         data = request.POST
         instance = package or Package(isp=isp)
         instance.name = (data.get("name") or "").strip()[:80]
+        svc = data.get("service_type", "hotspot")
+        instance.service_type = svc if svc in {"hotspot", "pppoe"} else "hotspot"
         instance.kind = data.get("kind", "hourly")
         instance.price = Decimal(data.get("price") or "0")
         units = data.get("duration_units", "hours")
@@ -372,6 +447,11 @@ def package_form(request, package_id=None):
             messages.error(request, "Give the package a name and a duration longer than zero.")
         else:
             instance.save()
+            log_staff_action(
+                isp,
+                request.user,
+                f"{'Updated' if package else 'Created'} package '{instance.name}' ({isp.currency} {instance.price}, {instance.duration_minutes}m)",
+            )
             messages.success(request, "Saved" if package else "Package created")
             return redirect("panel:packages")
 
@@ -408,10 +488,18 @@ def revenue(request):
         payments_qs = payments_qs.filter(
             Q(reference__icontains=q)
             | Q(provider_reference__icontains=q)
+            | Q(mpesa_receipt__icontains=q)
             | Q(customer__mac_address__icontains=q)
             | Q(customer__phone__icontains=q)
         )
     payments = payments_qs[:50]
+    since_30d = timezone.now() - timedelta(days=30)
+    paid_30d = isp.payments.filter(status="paid", paid_at__gte=since_30d)
+    own_total = paid_30d.filter(settlement_rail="isp").aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    platform_total = paid_30d.filter(settlement_rail="platform").aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    from core.plans import calculate_isp_bill
+
+    bill = calculate_isp_bill(isp)
     return render(
         request,
         "admin/revenue.html",
@@ -424,6 +512,9 @@ def revenue(request):
             "chart": json.dumps(rows),
             "chart_max": max([float(r["total"]) for r in rows], default=0) or 1,
             "total": sum(float(r["total"]) for r in rows),
+            "own_total": own_total,
+            "platform_total": platform_total,
+            "bill": bill,
             "payments": payments,
             "q": q,
         },
@@ -440,6 +531,7 @@ def settings_view(request):
             isp.support_phone = (request.POST.get("support_phone") or "")[:24]
             isp.currency = (request.POST.get("currency") or isp.currency)[:8]
             isp.save(update_fields=["name", "support_phone", "currency"])
+            log_staff_action(isp, request.user, "Updated brand settings")
             messages.success(request, "Saved")
         elif section == "paystack":
             from apps.tenants.models import PaystackConfig
@@ -453,6 +545,7 @@ def settings_view(request):
             if request.POST.get("webhook_secret"):
                 cfg.set_webhook_secret(request.POST["webhook_secret"].strip())
             cfg.save()
+            log_staff_action(isp, request.user, f"Updated Paystack settings (enabled={cfg.enabled})")
             messages.success(request, "Paystack settings saved")
         elif section == "mpesa":
             from apps.tenants.models import MpesaConfig
@@ -472,6 +565,7 @@ def settings_view(request):
             if request.POST.get("passkey"):
                 cfg.set_passkey(request.POST["passkey"].strip())
             cfg.save()
+            log_staff_action(isp, request.user, f"Updated M-Pesa settings (enabled={cfg.enabled})")
             messages.success(request, "M-Pesa settings saved")
         elif section == "router":
             from apps.tenants.models import Router
@@ -485,6 +579,7 @@ def settings_view(request):
             if request.POST.get("api_password"):
                 router.set_password(request.POST["api_password"])
             router.save()
+            log_staff_action(isp, request.user, f"Updated router '{router.name}'", router=router)
             messages.success(request, "Router saved")
         return redirect("panel:settings")
 
@@ -511,25 +606,36 @@ def settings_view(request):
 @staff_required
 @require_POST
 def extend_grant(request, grant_id):
+    from apps.network.provisioning import pick_router
+
     isp = current_isp(request)
     grant = get_object_or_404(AccessGrant, pk=grant_id, isp=isp)
     minutes = int(request.POST.get("minutes") or 0)
     if minutes <= 0:
         messages.error(request, "Enter how many minutes to add.")
         return redirect("panel:live")
+    router = grant.router or pick_router(isp)
+    if not router:
+        messages.error(request, "No router configured for this grant.")
+        return redirect("panel:live")
     try:
         mikrotik.add_hotspot_user(
-            grant.router,
+            router,
             grant.customer.mac_address,
-            profile=grant.router.hotspot_profile,
+            profile=router.hotspot_profile,
             minutes=grant.seconds_left // 60 + minutes,
             comment=f"pingota {grant.package.name}",
         )
+        grant.router = router
         grant.expires_at = grant.expires_at + timedelta(minutes=minutes)
         grant.state = "active"
-        grant.save(update_fields=["expires_at", "state"])
+        grant.save(update_fields=["router", "expires_at", "state"])
         SessionEvent.objects.create(
-            isp=isp, grant=grant, event="extended", detail=f"+{minutes} minutes", router=grant.router
+            isp=isp,
+            grant=grant,
+            event="extended",
+            detail=f"{request.user.get_username()}: +{minutes} minutes",
+            router=router,
         )
         messages.success(request, f"Added {minutes} minutes")
     except (mikrotik.RouterError, ValueError) as exc:
@@ -546,7 +652,8 @@ def extend_grant(request, grant_id):
 def revoke_grant_view(request, grant_id):
     isp = current_isp(request)
     grant = get_object_or_404(AccessGrant, pk=grant_id, isp=isp)
-    revoke_grant(grant, "revoked by operator")
+    revoke_grant(grant, "revoked")
+    log_staff_action(isp, request.user, f"Revoked grant for {grant.customer.mac_address}", grant=grant, router=grant.router)
     messages.success(request, "Access revoked")
     return redirect("panel:live")
 

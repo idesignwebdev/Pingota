@@ -10,7 +10,7 @@ import logging
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.models import SignupRequest
 from apps.accounts.services import SignupError, approve_signup
@@ -62,6 +62,7 @@ def signup_done(request):
     return render(request, "marketing/signup_done.html", {})
 
 
+@require_POST
 def approve(request, request_id):
     """Platform-only: turn an approved request into a working ISP account."""
     if not request.user.is_superuser or getattr(request.user, "membership", None) is not None:

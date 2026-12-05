@@ -1,0 +1,104 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}PPPoE subscribers - Pingota{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>PPPoE subscribers</h1>
+    <p class="muted">Home &amp; office PPPoE accounts provisioned on your MikroTik routers (KES 20 / active user / month).</p>
+  </div>
+  <div class="row">
+    <a class="btn btn--secondary btn--sm" href="/portal/{{ isp.slug }}/pppoe/" target="_blank">Customer renewal page</a>
+  </div>
+</div>
+
+<div class="grid-lead">
+  <div class="card card--span data-card">
+    {% if rows %}
+    <table>
+      <thead>
+        <tr><th scope="col">Username</th><th scope="col">Phone</th><th scope="col">Package</th><th scope="col">Router</th><th scope="col">Status</th><th scope="col">Time left</th><th scope="col">Action</th></tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="mono">{{ r.customer.pppoe_username }}</td>
+          <td class="small">{{ r.customer.phone|default:"-" }}</td>
+          <td>{% if r.latest %}{{ r.latest.package.name }}{% else %}-{% endif %}</td>
+          <td class="small">{% if r.latest and r.latest.router %}{{ r.latest.router.name }}{% else %}-{% endif %}</td>
+          <td>
+            {% if r.grant %}
+              <span class="badge badge--ok">Active</span>
+            {% elif r.latest %}
+              <span class="badge badge--off">{{ r.latest.get_state_display }}</span>
+            {% else %}
+              <span class="badge badge--off">None</span>
+            {% endif %}
+          </td>
+          <td class="small">{% if r.grant %}{{ r.grant.time_left_label }}{% else %}-{% endif %}</td>
+          <td>
+            {% if r.grant and request.membership.role != "readonly" %}
+              <form method="post" action="{% url 'panel:revoke_grant' r.grant.id %}" style="display:inline" data-confirm="Disconnect and revoke PPPoE access for {{ r.customer.pppoe_username }}?">
+                {% csrf_token %}
+                <button class="btn btn--danger btn--sm" type="submit">Revoke</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div style="padding:20px">
+      <div class="empty">
+        <h3>No PPPoE subscribers yet</h3>
+        <p class="small" style="margin:0">Create a PPPoE package under <a href="{% url 'panel:packages' %}">Packages</a>, then add a subscriber on the right.</p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if request.membership.role != "readonly" %}
+  <div class="card">
+    <h3>Add / renew PPPoE user</h3>
+    {% if pppoe_packages %}
+    <form method="post" action="{% url 'panel:pppoe_add' %}" class="stack-16" data-busy="Provisioning PPPoE user">
+      {% csrf_token %}
+      <div>
+        <label for="pppoe-username">PPPoE username</label>
+        <input id="pppoe-username" name="username" type="text" required maxlength="60" placeholder="house-12b">
+      </div>
+      <div>
+        <label for="pppoe-password">PPPoE password</label>
+        <input id="pppoe-password" name="password" type="text" maxlength="80" placeholder="Leave blank to keep/auto-generate">
+      </div>
+      <div>
+        <label for="pppoe-phone">Phone (for M-Pesa renewal)</label>
+        <input id="pppoe-phone" name="phone" type="text" maxlength="24" placeholder="0712 345 678">
+      </div>
+      <div>
+        <label for="pppoe-pkg">Package</label>
+        <select id="pppoe-pkg" name="package_id" required>
+          {% for pkg in pppoe_packages %}
+            <option value="{{ pkg.id }}">{{ pkg.name }} ({{ isp.currency }} {{ pkg.price|floatformat:0 }} · {{ pkg.duration_label }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if routers %}
+      <div>
+        <label for="pppoe-router">Router</label>
+        <select id="pppoe-router" name="router_id">
+          {% for rt in routers %}
+            <option value="{{ rt.id }}">{{ rt.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <button class="btn btn--primary btn--block" type="submit">Activate PPPoE user</button>
+    </form>
+    {% else %}
+      <p class="small">Create a <strong>PPPoE</strong> package first under <a href="{% url 'panel:package_add' %}">Packages</a>.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

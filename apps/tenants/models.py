@@ -18,6 +18,7 @@ class Isp(UUIDModel):
 
     PLAN_CHOICES = [
         ("trial", "Trial"),
+        ("standard", "Standard"),
         ("starter", "Starter"),
         ("growth", "Growth"),
         ("scale", "Scale"),
@@ -162,6 +163,12 @@ class Router(UUIDModel):
 
     def __str__(self):
         return f"{self.name} ({self.host or 'not connected'})"
+
+    def save(self, *args, **kwargs):
+        if not self.install_token:
+            import secrets
+            self.install_token = secrets.token_urlsafe(32)
+        super().save(*args, **kwargs)
 
     def set_password(self, raw: str) -> None:
         self.api_password = encrypt(raw) if raw else ""

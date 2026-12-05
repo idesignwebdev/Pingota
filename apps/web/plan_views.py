@@ -50,9 +50,15 @@ def purchasable_plans():
 
 
 def _checkout_context(request, plan, *, error="", field_errors=None):
+    from core.plans import calculate_isp_bill
+
+    bill = calculate_isp_bill(request.isp) if plan.code == "standard" else None
+    amount_due = bill["total_due"] if bill else plan.monthly_price
     return {
         "isp": request.isp,
         "plan": plan,
+        "bill": bill,
+        "amount_due": amount_due,
         "plan_currency": settings.PAYMENT_DEFAULT_CURRENCY,
         "paystack_enabled": paystack.platform_configured(),
         "mpesa_enabled": mpesa.platform_configured(),
@@ -133,7 +139,7 @@ def checkout(request, plan_code: str):
             plan=plan,
             provider=provider,
             reference=paystack.new_reference("plan"),
-            amount=plan.monthly_price,
+            amount=context["amount_due"],
             currency=settings.PAYMENT_DEFAULT_CURRENCY,
             phone=phone,
             status="pending",

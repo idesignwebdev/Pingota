@@ -68,11 +68,12 @@ def add_router(request):
 def router_detail(request, router_id):
     isp = current_isp(request)
     router = get_object_or_404(Router, pk=router_id, isp=isp)
-    try:
-        script = onboarding.install_script(router)
-        script_error = ""
-    except (ValueError, TunGuardError) as exc:
-        script, script_error = "", str(exc)
+    script, script_error = "", ""
+    if router.status != "connected":
+        try:
+            script = onboarding.install_script(router)
+        except (ValueError, TunGuardError) as exc:
+            script_error = str(exc)
     return render(
         request,
         "admin/router_detail.html",

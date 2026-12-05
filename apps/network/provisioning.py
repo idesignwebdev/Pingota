@@ -68,7 +68,7 @@ def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
     now = timezone.now()
     is_extension = bool(
         extend
-        and grant.hotspot_username
+        and (grant.hotspot_username or grant.pppoe_username)
         and grant.state == "active"
         and grant.expires_at
         and grant.expires_at > now
@@ -81,6 +81,41 @@ def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
         start = now
         expires_at = now + timedelta(minutes=grant.package.duration_minutes)
         router_minutes = grant.package.duration_minutes
+
+    is_pppoe = (grant.service_type == "pppoe") or (grant.package.service_type == "pppoe")
+    if is_pppoe:
+        pppoe_user = grant.pppoe_username or grant.customer.pppoe_username
+        pppoe_pass = grant.customer.get_pppoe_password()
+        if not pppoe_user or not pppoe_pass:
+            raise ProvisioningDeferred("PPPoE credentials missing")
+        try:
+            mikrotik.add_pppoe_secret(
+                router,
+                pppoe_user,
+                pppoe_pass,
+                profile=grant.package.fup_profile or "default",
+                comment=f"pingota {grant.package.name}",
+            )
+        except (mikrotik.RouterError, ValueError) as exc:
+            grant.revoked_reason = "waiting for router"
+            grant.save(update_fields=["router", "revoked_reason"])
+            _log(grant.isp, "router_error", f"{router.name}: {exc}", "error", grant, router)
+            raise ProvisioningDeferred(str(exc)) from exc
+
+        grant.state = "active"
+        grant.service_type = "pppoe"
+        grant.pppoe_username = pppoe_user
+        grant.started_at = start if is_extension else now
+        grant.expires_at = expires_at
+        grant.revoked_reason = ""
+        grant.save(
+            update_fields=["state", "service_type", "pppoe_username", "started_at", "expires_at", "router", "revoked_reason"]
+        )
+        router.last_seen_at = timezone.now()
+        router.last_status = "online"
+        router.save(update_fields=["last_seen_at", "last_status"])
+        _log(grant.isp, "connected", f"PPPoE {pppoe_user} · {grant.package.name}", grant=grant, router=router)
+        return grant
 
     try:
         mikrotik.add_hotspot_user(
@@ -113,6 +148,58 @@ def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
     return grant
 
 
+def open_pppoe_grant(
+    isp, username: str, package, router=None, phone: str = "", password: str = ""
+) -> AccessGrant:
+    """Create or extend the grant row for a PPPoE subscriber."""
+    import secrets
+
+    username = username.strip()
+    customer = Customer.objects.filter(isp=isp, pppoe_username=username).first()
+    if customer is None:
+        customer = Customer.objects.create(isp=isp, pppoe_username=username, phone=phone)
+        customer.set_pppoe_password(password or secrets.token_urlsafe(8))
+        customer.save()
+    else:
+        changed = []
+        if phone and customer.phone != phone:
+            customer.phone = phone
+            changed.append("phone")
+        if password:
+            customer.set_pppoe_password(password)
+            changed.append("pppoe_password")
+        elif not customer.pppoe_password:
+            customer.set_pppoe_password(secrets.token_urlsafe(8))
+            changed.append("pppoe_password")
+        if changed:
+            customer.save(update_fields=changed)
+
+    now = timezone.now()
+    existing = (
+        AccessGrant.objects.filter(
+            isp=isp, customer=customer, service_type="pppoe", state="active", expires_at__gt=now
+        )
+        .order_by("-expires_at")
+        .first()
+    )
+    if existing:
+        existing.package = package
+        existing.save(update_fields=["package"])
+        return existing
+
+    return AccessGrant.objects.create(
+        isp=isp,
+        customer=customer,
+        package=package,
+        router=router or pick_router(isp),
+        service_type="pppoe",
+        pppoe_username=username,
+        state="active",
+        started_at=now,
+        expires_at=now + timedelta(minutes=package.duration_minutes),
+    )
+
+
 def open_grant(isp, mac: str, package, router=None, phone: str = "") -> AccessGrant:
     """Create the grant row for a paid package. Caller activates it."""
     mac = mikrotik.normalise_mac(mac)
@@ -127,8 +214,8 @@ def open_grant(isp, mac: str, package, router=None, phone: str = "") -> AccessGr
         .order_by("-expires_at")
         .first()
     )
-    if existing and package.kind == "hourly":
-        # Customer topped up while still online: return the existing grant.
+    if existing:
+        # Customer topped up or renewed while still online: extend the existing grant.
         # activate_grant will extend expires_at and update the router uptime limit.
         existing.package = package
         existing.save(update_fields=["package"])
@@ -152,7 +239,12 @@ def revoke_grant(grant: AccessGrant, reason: str, *, keep_row: bool = True) -> N
     """Remove access on the router, then mark the grant revoked/expired."""
     if grant.router:
         try:
-            mikrotik.remove_access(grant.router, grant.customer.mac_address)
+            if grant.service_type == "pppoe":
+                pppoe_user = grant.pppoe_username or grant.customer.pppoe_username
+                if pppoe_user:
+                    mikrotik.remove_pppoe_secret(grant.router, pppoe_user)
+            else:
+                mikrotik.remove_access(grant.router, grant.customer.mac_address)
         except (mikrotik.RouterError, ValueError) as exc:
             _log(grant.isp, "router_error", f"{grant.router.name}: {exc}", "error", grant, grant.router)
             # The router-side timer still expires on its own, so do not block
@@ -224,3 +316,79 @@ def retry_pending_grants(limit: int = 20) -> int:
         except ProvisioningDeferred:
             break  # still unreachable; try again next tick
     return recovered
+
+
+def restore_missing_grants(limit_routers: int = 20) -> int:
+    """Restore live DB grants missing from a router (e.g. after reboot or power cut)."""
+    from apps.tenants.models import Router
+
+    now = timezone.now()
+    restored = 0
+    for router in Router.objects.filter(enabled=True, status="connected").select_related("isp")[:limit_routers]:
+        if router.isp.service_suspended:
+            continue
+        live_grants = list(
+            AccessGrant.objects.filter(
+                isp=router.isp,
+                router=router,
+                state="active",
+                expires_at__gt=now,
+            )
+            .exclude(revoked_reason="waiting for router")
+            .select_related("customer", "package")[:200]
+        )
+        if not live_grants:
+            continue
+        hotspot_live = [g for g in live_grants if g.service_type != "pppoe"]
+        pppoe_live = [g for g in live_grants if g.service_type == "pppoe"]
+        if hotspot_live:
+            try:
+                present = mikrotik.hotspot_usernames(router)
+                for grant in hotspot_live:
+                    username = grant.hotspot_username or mikrotik.hotspot_user_name(grant.customer.mac_address)
+                    if username in present:
+                        continue
+                    minutes_left = max(1, int((grant.expires_at - now).total_seconds() // 60))
+                    mikrotik.add_hotspot_user(
+                        router,
+                        grant.customer.mac_address,
+                        profile=router.hotspot_profile,
+                        minutes=minutes_left,
+                        comment=f"pingota {grant.package.name}",
+                    )
+                    restored += 1
+                    _log(
+                        grant.isp,
+                        "connected",
+                        f"Restored {grant.customer.mac_address} after router sync ({minutes_left}m left)",
+                        grant=grant,
+                        router=router,
+                    )
+            except (mikrotik.RouterError, ValueError, OSError) as exc:
+                log.warning("restore hotspot grant failed on %s: %s", router, exc)
+        if pppoe_live:
+            try:
+                present_ppp = mikrotik.pppoe_usernames(router)
+                for grant in pppoe_live:
+                    username = grant.pppoe_username or grant.customer.pppoe_username
+                    pwd = grant.customer.get_pppoe_password()
+                    if not username or not pwd or username in present_ppp:
+                        continue
+                    mikrotik.add_pppoe_secret(
+                        router,
+                        username,
+                        pwd,
+                        profile=grant.package.fup_profile or "default",
+                        comment=f"pingota {grant.package.name}",
+                    )
+                    restored += 1
+                    _log(
+                        grant.isp,
+                        "connected",
+                        f"Restored PPPoE {username} after router sync",
+                        grant=grant,
+                        router=router,
+                    )
+            except (mikrotik.RouterError, ValueError, OSError) as exc:
+                log.warning("restore pppoe grant failed on %s: %s", router, exc)
+    return restored

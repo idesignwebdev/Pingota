@@ -28,8 +28,17 @@ class Payment(UUIDModel):
     )
 
     provider = models.CharField(max_length=12, choices=PROVIDERS, default="paystack")
+    settlement_rail = models.CharField(
+        max_length=16,
+        choices=[("isp", "ISP account"), ("platform", "Platform account")],
+        default="isp",
+        db_index=True,
+    )
     reference = models.CharField(max_length=80, unique=True)
     provider_reference = models.CharField(max_length=120, blank=True, db_index=True)
+    checkout_request_id = models.CharField(max_length=120, null=True, blank=True, unique=True)
+    mpesa_receipt = models.CharField(max_length=120, null=True, blank=True, unique=True)
+    callback_token = models.CharField(max_length=64, blank=True)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     currency = models.CharField(max_length=8, default="KES")
     status = models.CharField(max_length=10, choices=STATUS, default="pending", db_index=True)
@@ -47,6 +56,12 @@ class Payment(UUIDModel):
 
     def __str__(self):
         return f"{self.reference} · {self.status}"
+
+    def save(self, *args, **kwargs):
+        if not self.callback_token:
+            import secrets
+            self.callback_token = secrets.token_urlsafe(24)
+        super().save(*args, **kwargs)
 
     @property
     def is_settled(self) -> bool:

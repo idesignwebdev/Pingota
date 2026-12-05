@@ -562,7 +562,7 @@ class MpesaCallbackTests(TestCase):
 
     def callback(self, amount):
         return self.client.post(
-            "/payments/mpesa/callback/net/",
+            f"/payments/mpesa/callback/net/{self.payment.callback_token}/",
             data=json.dumps(
                 {
                     "Body": {

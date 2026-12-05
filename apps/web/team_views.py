@@ -18,7 +18,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from apps.accounts.models import Membership
-from apps.web.admin_views import current_isp, owner_required
+from apps.web.admin_views import current_isp, log_staff_action, owner_required
 
 log = logging.getLogger(__name__)
 
@@ -119,6 +119,7 @@ def set_role(request, member_id):
     if member.role != role:
         member.role = role
         member.save(update_fields=["role"])
+        log_staff_action(isp, request.user, f"Changed role for {member.user.get_username()} to {role}")
         messages.success(request, f"{member.user.get_username()} is now {member.get_role_display()}.")
     return redirect("panel:team")
 
@@ -141,5 +142,6 @@ def remove(request, member_id):
     # Keep the account row for audit, but close the way in.
     user.is_active = False
     user.save(update_fields=["is_active"])
+    log_staff_action(isp, request.user, f"Removed team member {username}")
     messages.success(request, f"Removed {username}. Their sign-in no longer works.")
     return redirect("panel:team")

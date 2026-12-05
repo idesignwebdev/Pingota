@@ -55,9 +55,9 @@ class PanelLoginView(LoginView):
 
 
 class PanelLogoutView(View):
-    """Log out on either POST or GET, redirecting to the login page."""
+    """Log out on POST, redirecting to the login page."""
 
-    def dispatch(self, request, *args, **kwargs):
+    def post(self, request, *args, **kwargs):
         logout(request)
         redirect_to = getattr(settings, "LOGOUT_REDIRECT_URL", "/admin/login/")
         return redirect(redirect_to)

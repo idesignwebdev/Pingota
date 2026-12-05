@@ -122,7 +122,12 @@ def paystack_webhook(request, isp_slug: str | None = None):
 
 @csrf_exempt
 @require_POST
-def mpesa_callback(request, isp_slug: str):
+def mpesa_callback(request, isp_slug: str, token: str = ""):
+    import secrets
+    from django.conf import settings
+    from django.db.models import Q
+    from core.security import get_client_ip
+
     isp = get_object_or_404(Isp, slug=isp_slug)
     try:
         payload = json.loads(request.body or b"{}")
@@ -130,17 +135,47 @@ def mpesa_callback(request, isp_slug: str):
         return JsonResponse({"ResultCode": 1, "ResultDesc": "Invalid request"})
     payload = payload if isinstance(payload, dict) else {}
     parsed = mpesa.parse_callback(payload)
+    checkout_id = parsed["checkout_request_id"]
     WebhookEvent.objects.create(
         provider="mpesa",
-        event_id=parsed["checkout_request_id"] or timezone.now().isoformat(),
+        event_id=checkout_id or timezone.now().isoformat(),
         payload=payload,
     )
 
-    payment = Payment.objects.filter(
-        isp=isp, provider="mpesa", provider_reference=parsed["checkout_request_id"]
-    ).first()
+    if not checkout_id:
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+    payment = (
+        Payment.objects.filter(isp=isp, provider="mpesa")
+        .filter(Q(checkout_request_id=checkout_id) | Q(provider_reference=checkout_id))
+        .first()
+    )
     if not payment:
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+    # Verify callback authenticity:
+    # 1. Unguessable per-payment callback_token in the URL, OR
+    # 2. Explicitly allowlisted Safaricom IP (MPESA_CALLBACK_IPS), OR
+    # 3. Server-side STK Query confirmation with Daraja.
+    token_ok = bool(
+        token and payment.callback_token and secrets.compare_digest(token, payment.callback_token)
+    )
+    allowed_ips = getattr(settings, "MPESA_CALLBACK_IPS", []) or []
+    ip_ok = bool(allowed_ips and get_client_ip(request) in allowed_ips)
+
+    if not (token_ok or ip_ok):
+        if str(parsed["result_code"]) == "0":
+            try:
+                verified = mpesa.query_stk_status(payment)
+            except mpesa.MpesaError as exc:
+                log.warning("unauthenticated mpesa callback rejected for %s (stk query unavailable: %s)", payment.reference, exc)
+                return JsonResponse({"ResultCode": 1, "ResultDesc": "Unauthorized"}, status=403)
+            if str(verified.get("ResultCode")) != "0":
+                log.warning("unauthenticated mpesa callback rejected for %s (stk query ResultCode=%s)", payment.reference, verified.get("ResultCode"))
+                return JsonResponse({"ResultCode": 1, "ResultDesc": "Unauthorized"}, status=403)
+        else:
+            log.warning("unauthenticated mpesa failure callback ignored for %s", payment.reference)
+            return JsonResponse({"ResultCode": 1, "ResultDesc": "Unauthorized"}, status=403)
 
     if str(parsed["result_code"]) != "0":
         fail_payment(payment, parsed.get("description", "cancelled"))

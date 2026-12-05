@@ -351,6 +351,83 @@ def _disconnect_active(api: RouterOSClient, mac: str, username: str) -> int:
     return removed
 
 
+def pppoe_usernames(router) -> set[str]:
+    """Return all PPPoE secret usernames currently present on the router."""
+    with RouterConnection(router) as api:
+        rows = api.command("/ppp/secret/print")
+    return {row.get("name", "") for row in rows if row.get("name")}
+
+
+def add_pppoe_secret(
+    router, username: str, password: str, profile: str = "default", comment: str = ""
+) -> RouterResult:
+    """Create or update a PPPoE secret on RouterOS."""
+    username = _safe(username, field="pppoe username")
+    profile = _safe(profile or "default", field="profile")
+    if not password:
+        raise ValueError("PPPoE password is required")
+    with RouterConnection(router) as api:
+        existing = api.command("/ppp/secret/print", **{"?name": username})
+        if existing and existing[0].get(".id"):
+            api.command(
+                "/ppp/secret/set",
+                **{
+                    ".id": existing[0][".id"],
+                    "password": password,
+                    "profile": profile,
+                    "service": "pppoe",
+                    "disabled": "no",
+                    "comment": (comment or "")[:60],
+                },
+            )
+        else:
+            api.command(
+                "/ppp/secret/add",
+                name=username,
+                password=password,
+                service="pppoe",
+                profile=profile,
+                disabled="no",
+                comment=(comment or "")[:60],
+            )
+    return RouterResult(ok=True, message=f"PPPoE enabled for {username}", data=[{"username": username}])
+
+
+def remove_pppoe_secret(router, username: str) -> RouterResult:
+    """Disconnect active PPPoE session and remove secret from RouterOS."""
+    username = _safe(username, field="pppoe username")
+    with RouterConnection(router) as api:
+        for row in api.command("/ppp/active/print", **{"?name": username}):
+            if row.get(".id"):
+                api.command("/ppp/active/remove", **{".id": row[".id"]})
+        for row in api.command("/ppp/secret/print", **{"?name": username}):
+            if row.get(".id"):
+                api.command("/ppp/secret/remove", **{".id": row[".id"]})
+    return RouterResult(ok=True, message=f"PPPoE removed for {username}")
+
+
+def online_pppoe_users(router) -> RouterResult:
+    with RouterConnection(router) as api:
+        rows = api.command("/ppp/active/print")
+    data = [
+        {
+            "name": row.get("name", ""),
+            "address": row.get("address", ""),
+            "caller_id": row.get("caller-id", ""),
+            "uptime": row.get("uptime", ""),
+        }
+        for row in rows
+    ]
+    return RouterResult(ok=True, message=f"{len(data)} PPPoE online", data=data)
+
+
+def hotspot_usernames(router) -> set[str]:
+    """Return all hotspot usernames currently present on the router."""
+    with RouterConnection(router) as api:
+        rows = api.command("/ip/hotspot/user/print")
+    return {row.get("name", "") for row in rows if row.get("name")}
+
+
 def online_users(router) -> RouterResult:
     with RouterConnection(router) as api:
         rows = api.command("/ip/hotspot/active/print")

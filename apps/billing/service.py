@@ -14,7 +14,7 @@ from django.utils import timezone
 from apps.billing.models import Payment, PlanPayment
 from apps.network import mikrotik
 from apps.network.models import SessionEvent
-from apps.network.provisioning import ProvisioningDeferred, activate_grant, open_grant
+from apps.network.provisioning import ProvisioningDeferred, activate_grant, open_grant, open_pppoe_grant
 
 log = logging.getLogger(__name__)
 
@@ -28,29 +28,56 @@ def settle_payment(payment: Payment, *, provider_reference: str = "", raw: dict 
     if payment.status == "paid":
         return payment
 
+    update_fields = {
+        "status": "paid",
+        "paid_at": timezone.now(),
+        "provider_reference": provider_reference,
+        "raw_response": raw or {},
+    }
+    if payment.provider == "mpesa" and provider_reference:
+        # Preserve checkout_request_id if it was stored in provider_reference before settlement
+        if not payment.checkout_request_id and payment.provider_reference and payment.provider_reference != provider_reference:
+            update_fields["checkout_request_id"] = payment.provider_reference
+        # Enforce unique M-Pesa receipt at DB level
+        update_fields["mpesa_receipt"] = provider_reference
+
     # Re-read under a conditional update: two concurrent callbacks must not both
     # provision. The row count is the lock.
-    updated = Payment.objects.filter(pk=payment.pk, status="pending").update(
-        status="paid",
-        paid_at=timezone.now(),
-        provider_reference=provider_reference,
-        raw_response=raw or {},
-    )
+    try:
+        updated = Payment.objects.filter(pk=payment.pk, status="pending").update(**update_fields)
+    except Exception as exc:
+        from django.db import IntegrityError
+        if isinstance(exc, IntegrityError):
+            log.warning("duplicate mpesa receipt/checkout on settle_payment for %s: %s", payment.reference, exc)
+            return payment
+        raise
     payment.refresh_from_db()
     if not updated:
         return payment  # someone else won the race and already handled it
 
-    grant = open_grant(
-        payment.isp,
-        mac=payment.customer.mac_address if payment.customer else (raw or {}).get("mac", ""),
-        package=payment.package,
-        phone=payment.phone,
-    )
+    if payment.package.service_type == "pppoe":
+        pppoe_user = (
+            (payment.customer.pppoe_username if payment.customer else "")
+            or (raw or {}).get("pppoe_username", "")
+        )
+        grant = open_pppoe_grant(
+            payment.isp,
+            username=pppoe_user,
+            package=payment.package,
+            phone=payment.phone,
+        )
+    else:
+        grant = open_grant(
+            payment.isp,
+            mac=payment.customer.mac_address if payment.customer else (raw or {}).get("mac", ""),
+            package=payment.package,
+            phone=payment.phone,
+        )
     payment.grant = grant
     payment.save(update_fields=["grant"])
 
     try:
-        activate_grant(grant, extend=payment.package.kind == "hourly")
+        activate_grant(grant, extend=True)
     except ProvisioningDeferred as exc:
         # Paid but not yet online: the sweeper retries every tick.
         log.warning("provisioning deferred for grant %s: %s", grant.id, exc)
@@ -124,6 +151,42 @@ def settle_plan_payment(
     except Exception:
         pass
     return payment
+
+
+def reconcile_pending_mpesa(limit: int = 10) -> int:
+    """Poll Daraja STK Query for pending M-Pesa payments older than 60s."""
+    from apps.billing import mpesa
+
+    now = timezone.now()
+    cutoff_old = now - timedelta(minutes=30)
+    cutoff_new = now - timedelta(seconds=60)
+    pending = (
+        Payment.objects.filter(
+            provider="mpesa",
+            status="pending",
+            created_at__gte=cutoff_old,
+            created_at__lte=cutoff_new,
+        )
+        .select_related("isp", "package", "customer")
+        .order_by("created_at")[:limit]
+    )
+    settled = 0
+    for payment in pending:
+        if not (payment.checkout_request_id or payment.provider_reference):
+            continue
+        try:
+            res = mpesa.query_stk_status(payment)
+        except Exception as exc:
+            log.debug("pending mpesa STK query skipped for %s: %s", payment.reference, exc)
+            continue
+        code = str(res.get("ResultCode") if res.get("ResultCode") is not None else "")
+        if code == "0":
+            receipt = str(res.get("MpesaReceiptNumber") or payment.checkout_request_id or payment.provider_reference)
+            settle_payment(payment, provider_reference=receipt, raw=res)
+            settled += 1
+        elif code and code not in {"1037"}:
+            fail_payment(payment, str(res.get("ResultDesc") or f"Daraja code {code}"))
+    return settled
 
 
 def amount_matches(payment: Payment, amount) -> bool:

@@ -261,6 +261,48 @@ def rate_limited(
     return response
 
 
+def enforce_identifier_limit(
+    request,
+    scope: str,
+    limit: int,
+    window: int,
+    *,
+    identifier: str,
+    template: str = "429.html",
+    context: dict | None = None,
+    json: bool = False,
+    retry_url: str = "",
+    retry_label: str = "",
+):
+    """Global per-identifier rate limit independent of client IP (e.g. phone number)."""
+    if not _limits_enabled():
+        return None
+    now = time.time()
+    bucket = int(now // window)
+    key = f"rl_id:{scope}:{_hash(identifier)}:{bucket}"
+    retry_after = max(1, int(window - (now % window)))
+    try:
+        if cache.add(key, 1, window + 1):
+            count = 1
+        else:
+            count = cache.incr(key)
+    except Exception as exc:
+        _warn_cache_failure(exc)
+        count = _memory_incr(key, now + window + 1)
+    if count > limit:
+        log.warning("identifier_rate_limit scope=%s count=%s limit=%s window=%s", scope, count, limit, window)
+        return rate_limited(
+            request,
+            retry_after,
+            template=template,
+            context=context,
+            json=json,
+            retry_url=retry_url,
+            retry_label=retry_label,
+        )
+    return None
+
+
 def enforce_request_limit(
     request,
     scope: str,
