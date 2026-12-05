@@ -1,157 +1,125 @@
 # Pingota
 
-Hotspot billing and network control for MikroTik ISPs. An operator signs up, pastes one script into
-their router, and starts selling internet access — hourly passes, subscriptions, or printed vouchers
-paid by Paystack or M-Pesa into **their own** account.
+Hotspot and PPPoE billing and network control for MikroTik ISPs. An operator signs up, pastes one onboarding script into their MikroTik router, and starts selling internet access — prepaid Wi-Fi hotspot passes, monthly home/office PPPoE plans, or printed vouchers paid by M-Pesa or Card.
 
-The panel is multi-tenant: one deployment serves many ISPs, and every login sees only its own
-routers, customers and money.
-
-> [!WARNING]
-> **Pre-release — secret handling is still under review.**
-> Credential management is not final. Until it is, **do not enter real router passwords, live
-> Paystack/M-Pesa keys, or any production secret** into a Pingota instance — use throwaway values
-> on a test deployment. The storage format for these secrets may change before release, and dev-only
-> defaults (`DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`, the `ADMIN_PASSWORD` in `.env`) must be
-> replaced before you expose the app to anyone.
->
-> You may run the demo and explore the panel, but that is at your own risk. We will update this
-> notice as soon as safely storing production credentials is supported.
+The panel is multi-tenant: one deployment serves many ISPs, and every login sees only its own routers, customers, and revenue.
 
 ---
 
 ## What it does
 
-**For the ISP operator**
+### For the ISP operator
+- **Self-service router onboarding:** Add a router to get a TunGuard WireGuard peer, a restricted API user, and a single RouterOS 7 script. Works behind CGNAT, Starlink, or 4G/5G without port forwarding. Once connected, the onboarding script and credentials are hidden from the UI (with a **Regenerate credentials** option if needed).
+- **Hotspot & PPPoE in one panel:**
+  - **Hotspot:** Time-limited MikroTik hotspot users (`/ip/hotspot/user`) with `limit-uptime` enforced directly on the router.
+  - **PPPoE:** Manage home/office PPPoE subscribers (`/admin/pppoe/`) provisioned via `/ppp/secret` and disconnected/expired automatically.
+- **Drag-and-drop package builder:** Create Hotspot or PPPoE packages (hourly, daily, weekly, or monthly), drag to set their portal order, and optionally configure speed limits and Fair Use Policy (FUP) caps.
+- **Live access & staff audit trail:** View active sessions, add time, disconnect or revoke passes, and track all staff mutations (package edits, voucher batches, grant changes, team/settings updates) with the acting user.
+- **Vouchers:** Generate 1–500 unambiguous 8-character voucher codes, print 4-up cut sheets, and void unused codes.
+- **Resilience & monitoring:** Samples router CPU, uptime, latency, and online counts every minute. Paid passes queue when a router is offline, pending M-Pesa STK pushes are polled in the background, and active Hotspot/PPPoE grants are restored if a router reboots after a power cut.
 
-- Self-service router onboarding. Add a router, get a TunGuard tunnel peer, a restricted API user and a
-  single block to paste into RouterOS. No port forwarding, no public IP, no WinBox back-and-forth.
-- **Connected people** — live view of everyone online: device, pass, router, time left. Extend,
-  revoke, or disconnect a session while keeping the pass.
-- **Fair use policy** — per-pass data allowance. Cross it and the device is throttled to a slow
-  profile (or cut off, your choice), enforced on the router.
-- **Vouchers** — generate batches, print a cut-and-sell sheet, void a leak. Each code works once.
-- **Packages** — hourly, daily or monthly, each with its own speed limit, device limit and allowance.
-- **Monitoring** — router CPU, uptime, latency and online count sampled every minute; an event log
-  of every connect, expiry, throttle and router error.
-
-**For the customers**
-
-A phone-first captive portal lets customers pick a package, pay, or enter a voucher. It uses server-rendered
-HTML with a small amount of JavaScript. Time and speed are enforced on the router, so access ends even if
-the server is down.
+### For customers
+- **Mobile-first captive portal (`/portal/<isp-slug>/`):** Sleek card layout on Pingota's navy/amber theme with a 2-column package grid, voucher login, M-Pesa STK Push / Card checkout, and self-service session reconnect using an M-Pesa receipt, voucher, or `PG-` support code.
+- **2-step PPPoE renewal (`/portal/<isp-slug>/pppoe/`):** Existing PPPoE subscribers sign in with their username first to view their plan and pay — preventing accidental payments from walk-in guests.
 
 ---
 
-## How the money flows
+## How the money & pricing work
 
-| Provider | Where it settles | What Pingota does |
+### Customer payments (`Payment`)
+| Method | Settlement | Behavior |
 | --- | --- | --- |
-| Paystack | The ISP's own account or subaccount | Creates the checkout, verifies the webhook, switches the router on |
-| M-Pesa (Daraja STK) | The ISP's own shortcode/till | Sends the prompt with the ISP's keys, waits for the callback |
+| **M-Pesa (Daraja STK)** | ISP's own Till/Paybill first, or platform till fallback | Uses per-payment unguessable callback tokens + server-side STK Query verification and unique DB constraints on `checkout_request_id` and `mpesa_receipt` |
+| **Card / Mobile Money (Paystack)** | ISP's own key/subaccount first, or platform account fallback | Verifies HMAC webhook signatures and re-confirms amount/currency via `/transaction/verify/` |
 
-Pingota never holds customer funds. That keeps it software you host and charge for, not a payment
-intermediary.
+The **Revenue** page (`/admin/revenue/`) separates 30-day totals between **Your account** and **Platform account** so operators always see what settled directly vs. what was collected on the platform.
 
----
-
-## Languages and stack
-
-- **Python** — Django application and backend services.
-- **HTML** — server-rendered pages and templates.
-- **CSS** — responsive interface styling.
-- **JavaScript** — small browser interactions and polling; no frontend framework or build step.
-- **YAML and shell** — deployment configuration and container entrypoint.
-
-- **Django 5.2** — server-rendered HTML, no SPA build step, no Node runtime in production.
-- **MongoDB** by default (SQLite for a laptop, Postgres optional) via `django-mongodb-backend`.
-- **Gunicorn + WhiteNoise** — one container, static files served from the same process.
-- **MikroTik RouterOS API** — a purpose-built Python client.
-- **TunGuard** — dynamically registers router peers over its API; Routers behind CGNAT need no port forwarding.
+### Hosting plan (`PlanPayment`)
+Pingota uses one **Standard** earnings-based plan with unlimited routers:
+- **KES 200** monthly minimum
+- **2%** of settled hotspot revenue
+- **KES 20** per active PPPoE subscriber per month
 
 ---
 
-## Quick start
+## Stack
 
-The router tunnel runs as TunGuard on the Docker host. Configure it and create an API key as described in
-[installation step 3](docs/INSTALLATION.md#3-the-router-tunnel) before adding a router.
+- **Python / Django** (`django-mongodb-backend`, Gunicorn, WhiteNoise, `httpx`, `cryptography`, `redis`)
+- **Database:** MongoDB 7 by default (SQLite for local dev, PostgreSQL optional via `DATABASE_URL`)
+- **Cache:** Redis 7 in Docker Compose (`LocMemCache` fallback locally)
+- **MikroTik Control:** Purpose-built Python RouterOS API client (`apps/network/mikrotik.py`) over **TunGuard** WireGuard tunnels (`10.70.0.0/16`)
+- **Frontend:** Server-rendered Django templates and static CSS/JS (no Node/SPA build step)
+
+---
+
+## Quick start (Docker Compose / Dokploy)
+
+Configure TunGuard on the Docker host as described in [docs/INSTALLATION.md](docs/INSTALLATION.md):
 
 ```bash
-cp .env.example .env          # set app secrets and TunGuard API settings
+cp .env.example .env          # set DJANGO_SECRET_KEY, FIELD_ENCRYPTION_KEY, and TunGuard settings
 docker compose up -d --build
 ```
 
-Then open:
-
-| Page | URL |
+| Surface | URL |
 | --- | --- |
-| Platform owner | `/admin/login/` (the `ADMIN_USERNAME` account) |
-| ISP signup requests | `/django-admin/accounts/signuprequest/` |
-| Operator panel | `/admin/` (an account with a network membership) |
-| Capture page | `/portal/<isp-slug>/` |
+| Marketing & Pricing | `/`, `/pricing/`, `/docs/`, `/signup/` |
+| Platform Owner Admin | `/django-admin/` (accounts without an ISP `Membership`) |
+| ISP Operator Panel | `/admin/` (Owner, Staff, Read-only roles) |
+| Hotspot Captive Portal | `/portal/<isp-slug>/` |
+| PPPoE Renewal Portal | `/portal/<isp-slug>/pppoe/` |
 
 ---
 
-## Try it with demo data
+## Local development & demo
 
 ```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_demo
 python manage.py runserver
 ```
 
-Sign in at `/admin/login/` with `operator` / `changeme123`, capture page at `/portal/demo-hotspot/`.
-The seed creates four passes, five customers, a week of payments, a connected router with an
-install script, and two voucher batches.
+Demo operator login: `/admin/login/` (`operator` / `changeme123`), portal: `/portal/demo-hotspot/`.
 
 ---
 
 ## Tests
 
 ```bash
-python manage.py test apps.billing -v 2
+python manage.py test apps.billing apps.network apps.web audit.test_audit_scenarios audit.test_pppoe_and_pricing -v 2
 ```
 
-Covers single-settlement under duplicate callbacks, "paid but router down" handling, encrypted
-credential round-trips, voucher single-use, FUP throttling exactly once, onboarding identity, and
-tenant isolation between two ISPs.
+Covers idempotent/concurrent payment callbacks, forged callback rejection, amount mismatch handling, offline router queuing, reboot user restoration, voucher concurrency, FUP enforcement, staff audit logging, PPPoE provisioning & 2-step renewal, and earnings-based billing calculations.
 
 ---
 
-## Security
+## Security highlights
 
-Sign-in is limited per client IP (20 attempts a minute for the panel, 10 for platform
-admin). Four failures add a short pause; six failures lock that account and IP pair for ten
-minutes, and a successful sign-in clears it. Signup, portal checkout, M-Pesa prompts, voucher
-redemption and the router call-home each have their own budget. Checkout and vouchers also cap
-attempts per device MAC, because a hotspot NATs every guest behind one public address.
-
-Set `REDIS_URL` so every worker shares those counters. Without it the in-process cache is used and
-each worker keeps a separate budget. Forwarded client IP headers are trusted only from a
-private/loopback proxy; list a public reverse proxy in `TRUSTED_PROXY_IPS`. With an `https://`
-`PUBLIC_BASE_URL`, the site redirects HTTP to HTTPS, sends one year of HSTS, and marks the panel,
-portal and payment routes `noindex`. `SECURITY_LIMITS_ENABLED=false` is for a controlled load test,
-not for deployment.
+- **Fernet field encryption** (`FIELD_ENCRYPTION_KEY`) for stored router API passwords, WireGuard private keys, M-Pesa keys, and Paystack secrets.
+- **Rate limiting & brute-force lockouts** (`core/security.py`) scoped by client IP (proxy-aware for Traefik/Docker/Cloudflare via `get_client_ip`) plus IP-independent normalised phone throttling for M-Pesa STK prompts.
+- **Strict tenant isolation** via `Membership.isp` on every panel query and `PlatformAdminGuardMiddleware`.
+- **Production guards:** Fails startup if `DJANGO_SECRET_KEY` is left at its dev default with `DEBUG=false`; enforces `X-Frame-Options: DENY`, CSP, HSTS, and `no-store` on private/portal routes.
 
 ---
 
 ## Repository layout
 
+```text
+config/          Django settings, URLs, WSGI, security & tenant-guard middleware
+core/            UUIDModel, Fernet crypto, earnings-based plans, background scheduler, rate-limit/lockout security
+apps/accounts/   Operator memberships, auth backend, ISP signup approval
+apps/tenants/    Isp, Router + onboarding state, MpesaConfig, PaystackConfig, SubscriptionPlan
+apps/network/    Package (Hotspot/PPPoE), Customer, AccessGrant, Voucher, FUP, RouterOS API client
+apps/billing/    Payment, PlanPayment, WebhookEvent, Daraja STK, Paystack, settlement service
+apps/web/        Marketing, captive & PPPoE portals, operator panel, team, vouchers, onboarding views
+templates/       Server-rendered HTML (marketing, admin panel, portal)
+static/          CSS (app.css) and JS (portal.js, ui.js, plan-status.js)
+docs/            Installation and usage guides
+audit/           System map, security/reliability audit report, and automated scenario test suites
 ```
-config/          settings, urls, wsgi, CSP middleware
-core/            shared model base, crypto, sweeper (scheduler), management commands
-apps/accounts/   operator membership, ISP signup requests
-apps/tenants/    Isp, Router + onboarding state, payment credentials, platform keys
-apps/network/    packages, customers, grants, vouchers, router events, metrics, MikroTik client
-apps/billing/    payments, Paystack, M-Pesa, webhooks, settlement service
-apps/web/        marketing pages, capture portal, operator panel, signup, onboarding views
-templates/       server-rendered HTML
-static/          one CSS file, one JS file
-docs/            installation and usage guides
-```
-
-
 
 ---
 
