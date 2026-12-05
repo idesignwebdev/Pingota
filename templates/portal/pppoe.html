@@ -37,7 +37,7 @@
     <label for="provider">Payment method</label>
     <select id="provider" name="provider">
       {% for p in providers %}
-        <option value="{{ p }}">{% if p == "mpesa" %}M-Pesa STK Push{% else %}Card / Bank (Paystack){% endif %}</option>
+        <option value="{{ p }}">{% if p == "mpesa" %}M-Pesa STK Push{% else %}Card / M-Pesa{% endif %}</option>
       {% endfor %}
     </select>
   </div>

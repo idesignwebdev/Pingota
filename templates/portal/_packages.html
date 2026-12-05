@@ -78,7 +78,7 @@ Sleek 2-column package grid + voucher/reconnect pill forms on the native Pingota
     <legend class="small" style="font-weight:600; margin-bottom:6px">Pay with</legend>
     <div class="seg">
       {% for rail in providers %}
-      <label><input type="radio" name="provider" value="{{ rail }}"{% if forloop.first %} checked{% endif %}>{% if rail == "mpesa" %} M-Pesa{% else %} Card / Paystack{% endif %}</label>
+      <label><input type="radio" name="provider" value="{{ rail }}"{% if forloop.first %} checked{% endif %}>{% if rail == "mpesa" %} M-Pesa{% else %} Card / M-Pesa{% endif %}</label>
       {% endfor %}
     </div>
   </fieldset>
