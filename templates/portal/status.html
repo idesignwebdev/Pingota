@@ -17,11 +17,11 @@
   </div>
 
   {% if connect_url %}
-    <a class="btn btn--primary btn--block" style="margin:20px 0 10px 0" href="{{ connect_url }}">Connect now</a>
+    <a class="btn btn--primary btn--block btn--pill" style="margin:20px 0 10px 0" href="{{ connect_url }}">Autoconnect</a>
   {% endif %}
 
   <p class="status-note">Close this page and enjoy your connection. Access ends on the router at the time shown.</p>
-  <a class="btn btn--secondary btn--block" style="margin-top:10px" href="/portal/{{ isp.slug }}/pass/">View my passes</a>
+  <a class="btn btn--secondary btn--block btn--pill" style="margin-top:10px" href="/portal/{{ isp.slug }}/pass/">View my passes</a>
 
 {% elif payment.status == "paid" and grant %}
   <div class="portal__lead">

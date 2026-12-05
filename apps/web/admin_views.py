@@ -436,7 +436,8 @@ def package_form(request, package_id=None):
         instance.upload_kbps = int(data.get("upload_kbps") or 0)
         instance.device_limit = int(data.get("device_limit") or 1)
         instance.is_active = data.get("is_active") == "on"
-        instance.sort_order = int(data.get("sort_order") or 0)
+        if not package:
+            instance.sort_order = (isp.packages.count() + 1) * 10
         cap = (data.get("data_cap_mb") or "").strip()
         instance.data_cap_mb = int(cap) if cap and int(cap) > 0 else None
         instance.fup_action = data.get("fup_action") or "throttle"
@@ -472,10 +473,27 @@ def package_form(request, package_id=None):
             "active_nav": "packages",
             "isp": isp,
             "package": package,
+            "packages_list": isp.packages.all(),
             "duration_value": duration_value,
             "duration_units": duration_units,
         },
     )
+
+
+@staff_required
+@require_POST
+def package_reorder(request):
+    from django.http import JsonResponse
+
+    isp = current_isp(request)
+    try:
+        payload = json.loads(request.body or b"{}")
+        order = payload.get("order") or []
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return JsonResponse({"ok": False, "error": "invalid json"}, status=400)
+    for idx, pkg_id in enumerate(order):
+        Package.objects.filter(pk=pkg_id, isp=isp).update(sort_order=idx * 10)
+    return JsonResponse({"ok": True})
 
 
 @panel_required

@@ -514,7 +514,7 @@ class PricingTests(TestCase):
         call_command("seed_demo", verbosity=0)
         self.assertEqual(
             set(SubscriptionPlan.objects.values_list("code", flat=True)),
-            {"starter", "growth", "scale"},
+            {"standard"},
         )
         demo_isp = Isp.objects.get(slug="demo-hotspot")
         self.assertFalse(Payment.objects.filter(isp=demo_isp, customer__isnull=True).exists())

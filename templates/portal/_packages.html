@@ -1,15 +1,32 @@
 {% comment %}
-One form for every pass. The pass is a radio choice, then the phone number
-and payment method, then one button. A guest never has to guess which button
-belongs to which pass.
+Sleek 2-column package grid + voucher/reconnect pill forms on the native Pingota card.
 {% endcomment %}
 {% if packages_qs %}
 {% if not mac %}
-<div class="alert alert--warn" style="margin-bottom:16px">
+<div class="alert alert--warn" style="margin-bottom:14px">
   <span class="alert__label">Connect to the Wi-Fi first</span>
   Open this page from the {{ isp.name }} login and the buttons will work.
 </div>
 {% endif %}
+
+<form id="voucher-form" method="post" action="/portal/{{ isp.slug }}/voucher/"
+      class="stack-8" style="margin-bottom:14px" data-busy="Checking code">
+  {% csrf_token %}
+  <input type="hidden" name="mac" value="{{ mac }}">
+  <div class="portal-pill-input">
+    <span class="mono" style="color:var(--ink-muted); font-size:0.85rem" aria-hidden="true">&#9000;</span>
+    <input id="voucher" name="voucher" type="text" inputmode="text" autocapitalize="characters"
+           autocomplete="off" required placeholder="Voucher code (e.g. K7QM-3XPD)" class="mono"
+           style="text-transform:uppercase; letter-spacing:.06em">
+  </div>
+  <button class="btn btn--primary btn--block btn--pill" type="submit"
+          {% if not mac %}disabled aria-disabled="true"{% endif %}>Login with Voucher</button>
+</form>
+
+<div class="portal-hint" style="margin-bottom:16px">
+  <span style="color:var(--orange); font-weight:700" aria-hidden="true">&#9432;</span>
+  <span>Enter a voucher code above or pick a package below to pay via M-Pesa.</span>
+</div>
 
 {% with first=packages_qs|first %}
 <form method="post" action="{% url 'portal:checkout' isp.slug first.id %}" id="pass-form"
@@ -20,21 +37,20 @@ belongs to which pass.
 
   <fieldset style="border:0; padding:0; margin:0">
     <legend class="sr-only">Choose a pass</legend>
-    <div class="stack-8">
+    <div class="pkg-grid">
       {% for package in packages_qs %}
-      <label class="pkg">
+      <label class="pkg-tile">
         <input type="radio" name="package_id" value="{{ package.id }}"
                {% if forloop.first %}checked{% endif %}>
-        <div class="pkg__top">
-          <div>
-            <div class="pkg__name">{{ package.name }}</div>
-            <div class="pkg__meta">
-              {{ package.duration_label }}
-              {% if package.download_kbps %} · {{ package.download_kbps }} kbps{% endif %}
-              {% if package.data_cap_mb %} · {{ package.data_cap_mb }} MB included{% endif %}
-            </div>
+        <div class="pkg-tile__top">
+          <div class="pkg-tile__name">{{ package.name }}</div>
+          <span class="pkg-tile__icon" aria-hidden="true">&#128722;</span>
+        </div>
+        <div>
+          <div class="pkg-tile__price">{{ isp.currency }} {{ package.price|floatformat:"0g" }}</div>
+          <div class="pkg-tile__meta">
+            valid for {{ package.duration_label }}{% if package.data_cap_mb %} · {{ package.data_cap_mb }} MB{% endif %}
           </div>
-          <div class="pkg__price">{{ isp.currency }} {{ package.price|floatformat:"0g" }}</div>
         </div>
       </label>
       {% endfor %}
@@ -50,66 +66,47 @@ belongs to which pass.
     <p class="help" id="phone-help">Used for the M-Pesa prompt and your receipt.</p>
   </div>
 
-  <div>
-    <label for="email">Email for the receipt <span class="small" style="font-weight:400">(optional)</span></label>
-    <input id="email" name="email" type="email" inputmode="email" autocomplete="email"
-           placeholder="you@example.com">
-  </div>
+  <details class="event-detail">
+    <summary class="small">Email for receipt (optional)</summary>
+    <div style="margin-top:8px">
+      <input id="email" name="email" type="email" inputmode="email" autocomplete="email"
+             placeholder="you@example.com">
+    </div>
+  </details>
 
   <fieldset style="border:0; padding:0; margin:0">
     <legend class="small" style="font-weight:600; margin-bottom:6px">Pay with</legend>
     <div class="seg">
       {% for rail in providers %}
-      <label><input type="radio" name="provider" value="{{ rail }}"{% if forloop.first %} checked{% endif %}>{% if rail == "mpesa" %} M-Pesa{% else %} Mpesa or Card{% endif %}</label>
+      <label><input type="radio" name="provider" value="{{ rail }}"{% if forloop.first %} checked{% endif %}>{% if rail == "mpesa" %} M-Pesa{% else %} Card / Paystack{% endif %}</label>
       {% endfor %}
     </div>
   </fieldset>
 
-  <button class="btn btn--primary btn--block" type="submit"
+  <button class="btn btn--primary btn--block btn--pill" type="submit"
           {% if not mac %}disabled aria-disabled="true"{% endif %}>Continue to payment</button>
-  {% if not mac %}
-    <p class="help" style="margin:0">The button becomes active when this page opens from the Wi-Fi login.</p>
-  {% endif %}
   {% else %}
   <div class="alert alert--warn">
     <span class="alert__label">No payment method yet</span>
-    This network cannot take card or M-Pesa payments. Use a voucher code below, or ask the operator.
+    This network cannot take card or M-Pesa payments yet. Use a voucher code above, or ask the operator.
   </div>
   {% endif %}
 </form>
 {% endwith %}
 
-<div class="or"><span>or</span></div>
-
-<form id="voucher-form" method="post" action="/portal/{{ isp.slug }}/voucher/"
-      class="stack-8" data-busy="Checking code">
-  {% csrf_token %}
-  <input type="hidden" name="mac" value="{{ mac }}">
-  <label for="voucher">I have a voucher code</label>
-  <div class="row" style="gap:8px; align-items:stretch">
-    <input id="voucher" name="voucher" type="text" inputmode="text" autocapitalize="characters"
-           autocomplete="off" required placeholder="K7QM-3XPD" class="mono"
-           style="text-transform:uppercase; letter-spacing:.06em">
-    <button class="btn btn--secondary" type="submit" style="white-space:nowrap"
-            {% if not mac %}disabled aria-disabled="true"{% endif %}>Use code</button>
-  </div>
-</form>
-
-<div class="or"><span>or</span></div>
+<div class="or"><span>already paid?</span></div>
 
 <form id="reconcile-form" method="post" action="/portal/{{ isp.slug }}/reconcile/"
       class="stack-8" data-busy="Checking payment">
   {% csrf_token %}
   <input type="hidden" name="mac" value="{{ mac }}">
-  <label for="reconcile-code">Already paid? Reconnect device</label>
   <div class="row" style="gap:8px; align-items:stretch">
     <input id="reconcile-code" name="code" type="text" inputmode="text" autocapitalize="characters"
-           autocomplete="off" required placeholder="M-Pesa code or ref (e.g. SH12ABC345)" class="mono"
+           autocomplete="off" required placeholder="M-Pesa code or support ref" class="mono"
            style="text-transform:uppercase; letter-spacing:.04em">
-    <button class="btn btn--secondary" type="submit" style="white-space:nowrap"
+    <button class="btn btn--secondary btn--pill" type="submit" style="white-space:nowrap"
             {% if not mac %}disabled aria-disabled="true"{% endif %}>Reconnect</button>
   </div>
-  <p class="help" style="margin:0">Enter your M-Pesa transaction code, payment reference, or support code.</p>
 </form>
 
 <script>

@@ -4,18 +4,17 @@
 <div class="page-head">
   <div>
     <h1>{% if package %}Edit {{ package.name }}{% else %}New package{% endif %}</h1>
-    <p class="muted">Duration and speed are enforced by the router.</p>
+    <p class="muted">Configure the package on the left and drag packages on the right to set their portal order.</p>
   </div>
 </div>
 
-<form method="post" class="grid-lead" style="align-items:start" data-busy="Saving package">
-  {% csrf_token %}
-  <div class="card card--span stack-16">
+<div class="grid-lead" style="align-items:start">
+  <form method="post" class="card card--span stack-16" data-busy="Saving package" id="pkg-edit-form">
+    {% csrf_token %}
     <div>
       <label for="name">Name shown to the guest</label>
       <input id="name" name="name" type="text" required maxlength="80"
-             value="{{ package.name|default:'' }}" placeholder="Full day">
-      <p class="help">Keep it to what the guest is buying: 1 hour, Full day, Home monthly.</p>
+             value="{{ package.name|default:'' }}" placeholder="1 hour">
     </div>
 
     <div class="grid-2" style="gap:16px">
@@ -54,72 +53,204 @@
           <option value="hours" {% if duration_units == 'hours' or not duration_units %}selected{% endif %}>Hours</option>
           <option value="days" {% if duration_units == 'days' %}selected{% endif %}>Days</option>
         </select>
-        <p class="help">For a monthly product, use 30 days. The router counts down from the payment.</p>
       </div>
     </div>
-
-    <div class="grid-2" style="gap:16px">
-      <div>
-        <label for="download_kbps">Download limit (kbps)</label>
-        <input id="download_kbps" name="download_kbps" type="number" min="0" value="{{ package.download_kbps|default:0 }}">
-        <p class="help">0 uses the router's hotspot profile.</p>
-      </div>
-      <div>
-        <label for="upload_kbps">Upload limit (kbps)</label>
-        <input id="upload_kbps" name="upload_kbps" type="number" min="0" value="{{ package.upload_kbps|default:0 }}">
-      </div>
-    </div>
-
-    <div class="grid-2" style="gap:16px">
-      <div>
-        <label for="device_limit">Devices per purchase</label>
-        <input id="device_limit" name="device_limit" type="number" min="1" value="{{ package.device_limit|default:1 }}">
-      </div>
-      <div>
-        <label for="sort_order">Order on the capture page</label>
-        <input id="sort_order" name="sort_order" type="number" value="{{ package.sort_order|default:0 }}">
-      </div>
-    </div>
-
-    <fieldset style="border:1px solid var(--line); border-radius:10px; padding:16px">
-      <legend class="small" style="font-weight:600; padding:0 6px">Fair use allowance</legend>
-      <div class="grid-2" style="gap:16px">
-        <div>
-          <label for="data_cap_mb">Data included (MB)</label>
-          <input id="data_cap_mb" name="data_cap_mb" type="number" min="0"
-                 value="{% if package.data_cap_mb %}{{ package.data_cap_mb }}{% endif %}" placeholder="Unlimited">
-          <p class="help">Leave blank for no cap. Usage is read from the router every 30 seconds.</p>
-        </div>
-        <div>
-          <label for="fup_action">When the allowance runs out</label>
-          <select id="fup_action" name="fup_action">
-            <option value="throttle" {% if not package or package.fup_action == 'throttle' %}selected{% endif %}>Slow the connection down</option>
-            <option value="block" {% if package and package.fup_action == 'block' %}selected{% endif %}>End the pass</option>
-          </select>
-        </div>
-      </div>
-      <div class="grid-2" style="gap:16px; margin-top:16px">
-        <div>
-          <label for="fup_download_kbps">Throttled download (kbps)</label>
-          <input id="fup_download_kbps" name="fup_download_kbps" type="number" min="64" value="{{ package.fup_download_kbps|default:256 }}">
-        </div>
-        <div>
-          <label for="fup_profile">Or a named router profile</label>
-          <input id="fup_profile" name="fup_profile" type="text" maxlength="60" value="{{ package.fup_profile|default:'' }}" placeholder="fup-slow">
-          <p class="help">Takes precedence over the kbps values if it exists on the router.</p>
-        </div>
-      </div>
-    </fieldset>
 
     <label class="check">
       <input type="checkbox" name="is_active" {% if not package or package.is_active %}checked{% endif %}>
       Show this pass on the capture page
     </label>
 
-    <div class="row">
-      <button class="btn btn--primary" type="submit">{% if package %}Save pass{% else %}Create pass{% endif %}</button>
-      <a class="btn btn--secondary" href="{% url 'panel:packages' %}">Cancel</a>
+    <details class="event-detail" {% if package and package.data_cap_mb or package and package.download_kbps %}open{% endif %}>
+      <summary class="small" style="font-weight:600">Advanced speed &amp; FUP settings (optional)</summary>
+      <div class="stack-16" style="margin-top:14px">
+        <div class="grid-2" style="gap:16px">
+          <div>
+            <label for="download_kbps">Download limit (kbps)</label>
+            <input id="download_kbps" name="download_kbps" type="number" min="0" value="{{ package.download_kbps|default:0 }}">
+            <p class="help">0 uses the router profile default.</p>
+          </div>
+          <div>
+            <label for="upload_kbps">Upload limit (kbps)</label>
+            <input id="upload_kbps" name="upload_kbps" type="number" min="0" value="{{ package.upload_kbps|default:0 }}">
+          </div>
+        </div>
+
+        <div>
+          <label for="device_limit">Devices per purchase</label>
+          <input id="device_limit" name="device_limit" type="number" min="1" value="{{ package.device_limit|default:1 }}">
+        </div>
+
+        <fieldset style="border:1px solid var(--line); border-radius:10px; padding:14px">
+          <legend class="small" style="font-weight:600; padding:0 6px">Fair use allowance</legend>
+          <div class="grid-2" style="gap:16px">
+            <div>
+              <label for="data_cap_mb">Data included (MB)</label>
+              <input id="data_cap_mb" name="data_cap_mb" type="number" min="0"
+                     value="{% if package.data_cap_mb %}{{ package.data_cap_mb }}{% endif %}" placeholder="Unlimited">
+            </div>
+            <div>
+              <label for="fup_action">When cap is reached</label>
+              <select id="fup_action" name="fup_action">
+                <option value="throttle" {% if not package or package.fup_action == 'throttle' %}selected{% endif %}>Slow down</option>
+                <option value="block" {% if package and package.fup_action == 'block' %}selected{% endif %}>End pass</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2" style="gap:16px; margin-top:12px">
+            <div>
+              <label for="fup_download_kbps">Throttled download (kbps)</label>
+              <input id="fup_download_kbps" name="fup_download_kbps" type="number" min="64" value="{{ package.fup_download_kbps|default:256 }}">
+            </div>
+            <div>
+              <label for="fup_profile">Router profile</label>
+              <input id="fup_profile" name="fup_profile" type="text" maxlength="60" value="{{ package.fup_profile|default:'' }}" placeholder="fup-slow">
+            </div>
+          </div>
+        </fieldset>
+      </div>
+    </details>
+
+    <div class="row" style="gap:12px">
+      <button class="btn btn--primary" type="submit">{% if package %}Save changes{% else %}Create package{% endif %}</button>
+      <a class="btn btn--secondary" href="{% url 'panel:packages' %}">Back</a>
     </div>
+  </form>
+
+  <div class="card">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px">
+      <h3 style="margin:0">Packages &amp; order</h3>
+      <span id="reorder-status" class="small muted">Drag to reorder</span>
+    </div>
+    <p class="small muted" style="margin:0 0 12px">Existing packages appear on the portal in this exact order.</p>
+
+    <ul id="pkg-sortable" style="list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px"
+        data-reorder-url="{% url 'panel:package_reorder' %}">
+      {% for item in packages_list %}
+      <li draggable="true" data-id="{{ item.id }}"
+          style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:{% if package and item.id == package.id %}#fff8ee; border-color:var(--orange){% else %}var(--white){% endif %}; cursor:grab">
+        <div style="display:flex; align-items:center; gap:10px; min-width:0">
+          <span class="mono muted" aria-hidden="true" style="cursor:grab">&#9776;</span>
+          <div style="min-width:0">
+            <div style="font-weight:600; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">
+              {{ item.name }}
+              {% if not item.is_active %}<span class="badge badge--off">Hidden</span>{% endif %}
+            </div>
+            <div class="small muted">
+              {{ isp.currency }} {{ item.price|floatformat:"0g" }} · {{ item.duration_label }} · {{ item.get_service_type_display }}
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0">
+          <button type="button" class="btn btn--ghost btn--sm" data-move="-1" title="Move up">&uarr;</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-move="1" title="Move down">&darr;</button>
+          {% if not package or item.id != package.id %}
+            <a class="small" href="{% url 'panel:package_edit' item.id %}" style="margin-left:4px">Edit</a>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+
+      {% if not package %}
+      <li id="pkg-new-preview"
+          style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border:2px dashed var(--orange); border-radius:10px; background:#fff8ee">
+        <div>
+          <div style="font-weight:600; font-size:0.92rem" id="preview-name">New package</div>
+          <div class="small muted" id="preview-meta">{{ isp.currency }} 10 · 1 hour</div>
+        </div>
+        <span class="badge badge--warn">New</span>
+      </li>
+      {% endif %}
+    </ul>
   </div>
-</form>
+</div>
+
+<script>
+  (function () {
+    // Live preview for new package
+    var nameInput = document.getElementById('name');
+    var priceInput = document.getElementById('price');
+    var durVal = document.getElementById('duration_value');
+    var durUnit = document.getElementById('duration_units');
+    var prevName = document.getElementById('preview-name');
+    var prevMeta = document.getElementById('preview-meta');
+    if (prevName && nameInput) {
+      function updatePreview() {
+        prevName.textContent = (nameInput.value || '').trim() || 'New package';
+        var p = priceInput ? (priceInput.value || '0') : '0';
+        var dv = durVal ? (durVal.value || '1') : '1';
+        var du = durUnit ? durUnit.value : 'hours';
+        prevMeta.textContent = '{{ isp.currency }} ' + p + ' · ' + dv + ' ' + du;
+      }
+      [nameInput, priceInput, durVal, durUnit].forEach(function (el) {
+        if (el) el.addEventListener('input', updatePreview);
+        if (el) el.addEventListener('change', updatePreview);
+      });
+    }
+
+    // Drag-and-drop + button reordering
+    var list = document.getElementById('pkg-sortable');
+    var statusEl = document.getElementById('reorder-status');
+    if (!list) return;
+    var reorderUrl = list.getAttribute('data-reorder-url');
+    var csrfInput = document.querySelector('#pkg-edit-form input[name="csrfmiddlewaretoken"]');
+    var dragging = null;
+
+    function saveOrder() {
+      var ids = Array.prototype.slice.call(list.querySelectorAll('li[data-id]')).map(function (li) {
+        return li.getAttribute('data-id');
+      });
+      if (!ids.length) return;
+      if (statusEl) statusEl.textContent = 'Saving...';
+      fetch(reorderUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfInput ? csrfInput.value : ''
+        },
+        body: JSON.stringify({ order: ids })
+      })
+        .then(function (r) { if (!r.ok) throw new Error('fail'); return r.json(); })
+        .then(function () { if (statusEl) statusEl.textContent = 'Saved order'; })
+        .catch(function () { if (statusEl) statusEl.textContent = 'Could not save order'; });
+    }
+
+    list.addEventListener('dragstart', function (e) {
+      var li = e.target.closest('li[data-id]');
+      if (!li) return;
+      dragging = li;
+      li.style.opacity = '0.5';
+    });
+
+    list.addEventListener('dragend', function () {
+      if (dragging) dragging.style.opacity = '1';
+      dragging = null;
+      saveOrder();
+    });
+
+    list.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      var target = e.target.closest('li[data-id]');
+      if (!dragging || !target || target === dragging) return;
+      var rect = target.getBoundingClientRect();
+      var after = (e.clientY - rect.top) > (rect.height / 2);
+      list.insertBefore(dragging, after ? target.nextSibling : target);
+    });
+
+    list.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-move]');
+      if (!btn) return;
+      var li = btn.closest('li[data-id]');
+      if (!li) return;
+      var dir = parseInt(btn.getAttribute('data-move'), 10);
+      if (dir < 0 && li.previousElementSibling && li.previousElementSibling.hasAttribute('data-id')) {
+        list.insertBefore(li, li.previousElementSibling);
+        saveOrder();
+      } else if (dir > 0 && li.nextElementSibling && li.nextElementSibling.hasAttribute('data-id')) {
+        list.insertBefore(li.nextElementSibling, li);
+        saveOrder();
+      }
+    });
+  })();
+</script>
 {% endblock %}
