@@ -20,17 +20,25 @@
 
     <div class="grid-2" style="gap:16px">
       <div>
+        <label for="service_type">Service type</label>
+        <select id="service_type" name="service_type">
+          <option value="hotspot" {% if not package or package.service_type == "hotspot" %}selected{% endif %}>Hotspot (captive portal)</option>
+          <option value="pppoe" {% if package and package.service_type == "pppoe" %}selected{% endif %}>PPPoE (home / office)</option>
+        </select>
+      </div>
+      <div>
         <label for="kind">Billing type</label>
         <select id="kind" name="kind">
           <option value="hourly" {% if not package or package.kind == "hourly" %}selected{% endif %}>Prepaid pass</option>
           <option value="subscription" {% if package and package.kind == "subscription" %}selected{% endif %}>Monthly product</option>
         </select>
       </div>
-      <div>
-        <label for="price">Price ({{ isp.currency }})</label>
-        <input id="price" name="price" type="number" min="1" step="1" required
-               value="{{ package.price|floatformat:0|default:'10' }}">
-      </div>
+    </div>
+
+    <div>
+      <label for="price">Price ({{ isp.currency }})</label>
+      <input id="price" name="price" type="number" min="1" step="1" required
+             value="{{ package.price|floatformat:0|default:'10' }}">
     </div>
 
     <div class="grid-2" style="gap:16px">

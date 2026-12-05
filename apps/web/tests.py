@@ -658,7 +658,7 @@ class CallbackUrlTests(TestCase):
 
         self.assertEqual(
             post.call_args.kwargs["json"]["CallBackURL"],
-            "https://pingota.example/payments/mpesa/callback/net/",
+            f"https://pingota.example/payments/mpesa/callback/net/{payment.callback_token}/",
         )
 
 

@@ -8,6 +8,7 @@ urlpatterns = [
     path("webhook/paystack/", views.paystack_webhook, name="paystack_webhook"),
     path("webhook/paystack/<slug:isp_slug>/", views.paystack_webhook, name="paystack_webhook_isp"),
     path("mpesa/callback/<slug:isp_slug>/", views.mpesa_callback, name="mpesa_callback"),
+    path("mpesa/callback/<slug:isp_slug>/<str:token>/", views.mpesa_callback, name="mpesa_callback_token"),
     path("callback/", views.checkout_return, name="checkout_return"),
     # Hosting-plan payments use the platform account, not a tenant's keys.
     path("plan/webhook/paystack/", views.plan_paystack_webhook, name="plan_paystack_webhook"),

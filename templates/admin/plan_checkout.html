@@ -11,9 +11,14 @@
       <p class="small muted" style="margin:0">{{ isp.name }}</p>
       <h1 style="font-size:1.6rem; margin:4px 0">Pay for {{ plan.name }}</h1>
       <p style="margin:0">
-        {{ plan_currency }} {{ plan.monthly_price|floatformat:"0g" }}
-        <span class="muted">per {{ plan.get_interval_display|lower }} · up to {{ plan.max_routers }} router{{ plan.max_routers|pluralize }}</span>
+        {{ plan_currency }} {{ amount_due|floatformat:"0g" }}
+        <span class="muted">per {{ plan.get_interval_display|lower }}{% if plan.max_routers %} · up to {{ plan.max_routers }} router{{ plan.max_routers|pluralize }}{% else %} · unlimited routers{% endif %}</span>
       </p>
+      {% if bill %}
+        <p class="small muted" style="margin:6px 0 0">
+          2% hotspot ({{ plan_currency }} {{ bill.hotspot_fee|floatformat:0 }}) + {{ plan_currency }} 20 × {{ bill.active_pppoe_users }} PPPoE ({{ plan_currency }} {{ bill.pppoe_fee|floatformat:0 }}), min {{ plan_currency }} {{ bill.minimum_fee|floatformat:0 }}.
+        </p>
+      {% endif %}
     </div>
 
     {% if isp.trial_has_ended %}

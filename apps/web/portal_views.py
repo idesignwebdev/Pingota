@@ -11,7 +11,7 @@ import re
 import secrets
 from decimal import Decimal
 from functools import wraps
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -26,7 +26,18 @@ from apps.billing.service import mac_from_request
 from apps.network.mikrotik import hotspot_user_name, normalise_mac
 from apps.network.models import AccessGrant, Package
 from apps.tenants.models import Isp
-from core.security import enforce_request_limit
+from core.security import enforce_identifier_limit, enforce_request_limit
+
+
+def _safe_hotspot_url(raw: str) -> str:
+    """Allow only http(s) URLs with a host; reject javascript:/data:/protocol-relative."""
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    parsed = urlparse(val)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return val
 
 log = logging.getLogger(__name__)
 
@@ -124,10 +135,10 @@ def index(request, isp):
         request.session["portal_mac"] = mac
     # MikroTik hands these in from the hotspot login page; the status poller
     # needs them to sign the device in once the pass exists.
-    link_login_only = (request.GET.get("link-login-only") or "")[:200]
+    link_login_only = _safe_hotspot_url((request.GET.get("link-login-only") or "")[:200])
     if link_login_only:
         request.session["hotspot_link_login_only"] = link_login_only
-        request.session["hotspot_link_orig"] = (request.GET.get("link-orig") or "")[:300]
+        request.session["hotspot_link_orig"] = _safe_hotspot_url((request.GET.get("link-orig") or "")[:300])
     live = _live_grant(isp, mac)
     if live and link_login_only:
         # Coming back to the portal with a pass already paid for: finish the
@@ -142,7 +153,7 @@ def index(request, isp):
             "isp": isp,
             "mac": mac,
             "live": live,
-            "packages_qs": isp.packages.filter(is_active=True),
+            "packages_qs": isp.packages.filter(is_active=True, service_type="hotspot"),
             "providers": _rails(isp),
             "known_customer": _known_customer(isp, mac),
             "hotspot": {
@@ -173,7 +184,7 @@ def packages(request, isp):
         {
             "isp": isp,
             "mac": mac,
-            "packages_qs": isp.packages.filter(is_active=True),
+            "packages_qs": isp.packages.filter(is_active=True, service_type="hotspot"),
             "providers": _rails(isp),
             "known_customer": _known_customer(isp, mac),
             "selected_package": selected,
@@ -284,13 +295,18 @@ def _checkout_impl(request, isp, package_id):
             status=400,
         )
     if provider == "mpesa":
-        # One number must not be used as an STK-prompt target by a script.
-        blocked = enforce_request_limit(
+        # One number must not be used as an STK-prompt target by a script,
+        # regardless of IP rotation or phone formatting (+254 / 07 / spaces).
+        try:
+            norm_phone = mpesa.normalise_phone(phone)
+        except mpesa.MpesaError:
+            norm_phone = re.sub(r"[^0-9]", "", phone)
+        blocked = enforce_identifier_limit(
             request,
             "mpesa_stk",
             3,
             300,
-            identifier=phone,
+            identifier=norm_phone,
             template="portal/rate_limited.html",
             context={"isp": isp},
             retry_url=f"/portal/{isp.slug}/packages/",
@@ -299,10 +315,18 @@ def _checkout_impl(request, isp, package_id):
         if blocked is not None:
             return blocked
 
+    if provider == "mpesa":
+        settlement_rail = "isp" if mpesa.configured_for(isp) else "platform"
+    else:
+        ps_cfg = getattr(isp, "paystack", None)
+        has_own_ps = bool(ps_cfg and ps_cfg.enabled and (ps_cfg.get_secret() or ps_cfg.subaccount_code))
+        settlement_rail = "isp" if has_own_ps else "platform"
+
     payment = Payment.objects.create(
         isp=isp,
         package=package,
         provider=provider,
+        settlement_rail=settlement_rail,
         reference=paystack.new_reference(),
         amount=Decimal(package.price),
         currency=isp.currency,
@@ -319,9 +343,12 @@ def _checkout_impl(request, isp, package_id):
     if provider == "mpesa":
         try:
             body = mpesa.stk_push(payment, phone)
-            payment.provider_reference = body.get("CheckoutRequestID", "")
+            checkout_id = body.get("CheckoutRequestID", "")
+            payment.provider_reference = checkout_id
+            if checkout_id:
+                payment.checkout_request_id = checkout_id
             payment.raw_response = body
-            payment.save(update_fields=["provider_reference", "raw_response"])
+            payment.save(update_fields=["provider_reference", "checkout_request_id", "raw_response"])
             return redirect("portal:status", isp_slug=isp.slug, reference=payment.reference)
         except (mpesa.MpesaError, ValueError) as exc:
             log.warning("mpesa stk push failed: %s", exc)
@@ -472,23 +499,31 @@ def reconcile(request, isp):
     request.session["portal_mac"] = mac
     code = raw_code.strip()
     clean_code = re.sub(r"[^A-Za-z0-9_-]", "", code)
+    if len(clean_code) < 6:
+        return render(
+            request,
+            "portal/error.html",
+            {"isp": isp, "message": "Enter a valid transaction ID, payment reference, or voucher/support code."},
+            status=400,
+        )
 
     from django.db.models import Q
 
     from apps.billing.models import WebhookEvent
     from apps.billing.service import fail_payment, settle_payment
     from apps.billing.views import _apply_verification
+    from apps.network import mikrotik
     from apps.network.models import Customer
     from apps.network.provisioning import activate_grant, open_grant
     from apps.network.vouchers import VoucherError, redeem
 
-    # 1. Search Payment matching reference, provider_reference (e.g. M-Pesa receipt), or raw response
+    # 1. Search Payment by exact reference, mpesa_receipt, or provider_reference (no substring icontains).
     payment = (
         Payment.objects.filter(isp=isp)
         .filter(
             Q(reference__iexact=clean_code)
+            | Q(mpesa_receipt__iexact=clean_code)
             | Q(provider_reference__iexact=clean_code)
-            | Q(raw_response__icontains=clean_code)
         )
         .order_by("-created_at")
         .first()
@@ -507,20 +542,23 @@ def reconcile(request, isp):
                 events = WebhookEvent.objects.filter(provider="mpesa").order_by("-received_at")[:50]
                 matched = False
                 for ev in events:
-                    raw_str = str(ev.payload)
-                    if (clean_code.upper() in raw_str.upper()) or (
-                        payment.provider_reference and payment.provider_reference in raw_str
+                    parsed = mpesa.parse_callback(ev.payload)
+                    receipt = str(parsed.get("receipt") or "")
+                    chk = str(parsed.get("checkout_request_id") or "")
+                    if (receipt and receipt.upper() == clean_code.upper()) or (
+                        payment.checkout_request_id and chk == payment.checkout_request_id
+                    ) or (
+                        payment.provider_reference and chk == payment.provider_reference
                     ):
-                        parsed = mpesa.parse_callback(ev.payload)
                         if str(parsed.get("result_code")) == "0":
                             settle_payment(
                                 payment,
-                                provider_reference=parsed.get("receipt") or clean_code,
+                                provider_reference=receipt or clean_code,
                                 raw=ev.payload,
                             )
                             matched = True
                             break
-                if not matched and isp.mpesa and isp.mpesa.enabled and payment.provider_reference:
+                if not matched and (payment.checkout_request_id or payment.provider_reference):
                     try:
                         res = mpesa.query_stk_status(payment)
                         if str(res.get("ResultCode")) == "0":
@@ -542,6 +580,12 @@ def reconcile(request, isp):
                 payment.customer = customer
                 payment.save(update_fields=["grant", "customer"])
             elif grant.customer.mac_address != mac:
+                old_mac = grant.customer.mac_address
+                if grant.router:
+                    try:
+                        mikrotik.remove_access(grant.router, old_mac)
+                    except (mikrotik.RouterError, ValueError):
+                        pass
                 grant.customer = customer
                 grant.save(update_fields=["customer"])
 
@@ -576,19 +620,21 @@ def reconcile(request, isp):
     except VoucherError:
         pass
 
-    # 3. Check if code matches an AccessGrant support code or ID
+    # 3. Check if code matches an AccessGrant support code (exact match only)
     grant = (
-        AccessGrant.objects.filter(isp=isp)
-        .filter(
-            Q(support_code__iexact=clean_code)
-            | Q(id__icontains=clean_code.lower())
-        )
+        AccessGrant.objects.filter(isp=isp, support_code__iexact=clean_code)
         .order_by("-started_at")
         .first()
     )
     if grant:
         if grant.is_live:
             if grant.customer.mac_address != mac:
+                old_mac = grant.customer.mac_address
+                if grant.router:
+                    try:
+                        mikrotik.remove_access(grant.router, old_mac)
+                    except (mikrotik.RouterError, ValueError):
+                        pass
                 customer, _ = Customer.objects.get_or_create(isp=isp, mac_address=mac)
                 grant.customer = customer
                 grant.save(update_fields=["customer"])
@@ -676,7 +722,9 @@ def _hotspot_login_url(request, grant) -> str:
     the panel created turns "paid" into "online" without the guest retyping
     anything. The password is the device MAC, which the router already knows.
     """
-    link = request.session.get("hotspot_link_login_only", "")
+    if getattr(grant, "service_type", "hotspot") == "pppoe":
+        return ""
+    link = _safe_hotspot_url(request.session.get("hotspot_link_login_only", ""))
     mac = request.session.get("portal_mac", "") or (
         grant.customer.mac_address if grant and grant.customer else ""
     )
@@ -697,7 +745,7 @@ def _hotspot_login_url(request, grant) -> str:
         }
     except ValueError:
         return ""
-    original = request.session.get("hotspot_link_orig", "")
+    original = _safe_hotspot_url(request.session.get("hotspot_link_orig", ""))
     if original:
         params["dst"] = original
     else:
@@ -745,3 +793,139 @@ def my_pass(request, isp):
         else []
     )
     return render(request, "portal/pass.html", {"isp": isp, "mac": mac, "grant": grant, "recent": recent})
+
+
+@portal_access
+def pppoe_checkout(request, isp):
+    """Self-service PPPoE renewal/payment page (keyed by PPPoE username, no MAC needed)."""
+    from apps.network.models import Customer
+
+    pppoe_packages = isp.packages.filter(is_active=True, service_type="pppoe")
+    rails = _rails(isp)
+    error = ""
+
+    if request.method == "POST":
+        blocked = enforce_request_limit(
+            request,
+            "pppoe_checkout_ip",
+            30,
+            60,
+            template="portal/rate_limited.html",
+            context={"isp": isp},
+            retry_url=f"/portal/{isp.slug}/pppoe/",
+            retry_label="Back to PPPoE",
+        )
+        if blocked is not None:
+            return blocked
+
+        username = (request.POST.get("pppoe_username") or "").strip()[:60]
+        package_id = request.POST.get("package_id")
+        phone = (request.POST.get("phone") or "").strip()[:24]
+        raw_email = (request.POST.get("email") or "").strip()[:120]
+        provider = (request.POST.get("provider") or (rails[0] if rails else "")).strip().lower()
+
+        package = pppoe_packages.filter(pk=package_id).first()
+        if not username or not re.match(r"^[A-Za-z0-9._-]{2,60}$", username):
+            error = "Enter your PPPoE username (letters, digits, ., _, -)."
+        elif package is None:
+            error = "Choose a valid PPPoE package."
+        elif provider not in rails:
+            error = "That payment method is not available on this network."
+        elif provider == "mpesa" and not phone:
+            error = "Enter the M-Pesa phone number to receive the prompt."
+
+        if not error and provider == "mpesa":
+            try:
+                norm_phone = mpesa.normalise_phone(phone)
+            except mpesa.MpesaError:
+                norm_phone = re.sub(r"[^0-9]", "", phone)
+            blocked = enforce_identifier_limit(
+                request,
+                "mpesa_stk",
+                3,
+                300,
+                identifier=norm_phone,
+                template="portal/rate_limited.html",
+                context={"isp": isp},
+                retry_url=f"/portal/{isp.slug}/pppoe/",
+                retry_label="Back to PPPoE",
+            )
+            if blocked is not None:
+                return blocked
+
+        if not error:
+            if provider == "mpesa":
+                settlement_rail = "isp" if mpesa.configured_for(isp) else "platform"
+            else:
+                ps_cfg = getattr(isp, "paystack", None)
+                has_own_ps = bool(ps_cfg and ps_cfg.enabled and (ps_cfg.get_secret() or ps_cfg.subaccount_code))
+                settlement_rail = "isp" if has_own_ps else "platform"
+
+            customer = Customer.objects.filter(isp=isp, pppoe_username=username).first()
+            if customer is None:
+                customer = Customer.objects.create(isp=isp, pppoe_username=username, phone=phone)
+                customer.set_pppoe_password(secrets.token_urlsafe(8))
+                customer.save()
+            elif phone and customer.phone != phone:
+                customer.phone = phone
+                customer.save(update_fields=["phone"])
+
+            payment = Payment.objects.create(
+                isp=isp,
+                package=package,
+                customer=customer,
+                provider=provider,
+                settlement_rail=settlement_rail,
+                reference=paystack.new_reference("ppp"),
+                amount=Decimal(package.price),
+                currency=isp.currency,
+                phone=phone,
+                status="pending",
+            )
+
+            if provider == "mpesa":
+                try:
+                    body = mpesa.stk_push(payment, phone)
+                    checkout_id = body.get("CheckoutRequestID", "")
+                    payment.provider_reference = checkout_id
+                    if checkout_id:
+                        payment.checkout_request_id = checkout_id
+                    payment.raw_response = body
+                    payment.save(update_fields=["provider_reference", "checkout_request_id", "raw_response"])
+                    return redirect("portal:status", isp_slug=isp.slug, reference=payment.reference)
+                except (mpesa.MpesaError, ValueError) as exc:
+                    payment.status = "failed"
+                    payment.failure_reason = str(exc)[:200]
+                    payment.save(update_fields=["status", "failure_reason"])
+                    error = "The M-Pesa prompt could not be sent. Check the phone number and try again."
+            else:
+                clean_num = re.sub(r"[^0-9]", "", phone) or username
+                clean_slug = re.sub(r"[^a-zA-Z0-9-]", "", isp.slug) or "guest"
+                email = raw_email if ("@" in raw_email and "." in raw_email.split("@")[-1]) else f"pppoe.{clean_num}@{clean_slug}.pingota.co.ke"
+                try:
+                    data = paystack.initialize(
+                        payment,
+                        email=email,
+                        callback_url=f"{settings.PUBLIC_BASE_URL}/payments/callback/",
+                        metadata={"pppoe_username": username},
+                    )
+                    payment.checkout_url = data.get("authorization_url", "")
+                    payment.raw_response = data
+                    payment.save(update_fields=["checkout_url", "raw_response"])
+                    return redirect(payment.checkout_url)
+                except paystack.PaystackError as exc:
+                    payment.status = "failed"
+                    payment.failure_reason = str(exc)[:200]
+                    payment.save(update_fields=["status", "failure_reason"])
+                    error = "Card payment is unavailable right now. Try M-Pesa."
+
+    return render(
+        request,
+        "portal/pppoe.html",
+        {
+            "isp": isp,
+            "packages_qs": pppoe_packages,
+            "providers": rails,
+            "error": error,
+        },
+    )

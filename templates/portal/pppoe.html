@@ -1,0 +1,52 @@
+{% extends "portal/base_portal.html" %}
+{% block title %}PPPoE Renewal - {{ isp.name }}{% endblock %}
+{% block portal %}
+<div class="portal__lead">
+  <h1>PPPoE Internet Renewal</h1>
+  <p class="lede">Enter your PPPoE username and choose a package to pay.</p>
+</div>
+
+{% if error %}
+  <div class="alert alert--err" role="alert" style="margin-top:16px">{{ error }}</div>
+{% endif %}
+
+{% if packages_qs %}
+<form method="post" class="stack-16" style="margin-top:20px" data-busy="Starting payment">
+  {% csrf_token %}
+  <div>
+    <label for="pppoe_username">PPPoE username</label>
+    <input id="pppoe_username" name="pppoe_username" type="text" required maxlength="60" placeholder="house-12b">
+  </div>
+
+  <div>
+    <label for="package_id">Package</label>
+    <select id="package_id" name="package_id" required>
+      {% for pkg in packages_qs %}
+        <option value="{{ pkg.id }}">{{ pkg.name }} — {{ isp.currency }} {{ pkg.price|floatformat:0 }} ({{ pkg.duration_label }})</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div>
+    <label for="phone">M-Pesa phone number</label>
+    <input id="phone" name="phone" type="tel" maxlength="24" placeholder="0712 345 678">
+  </div>
+
+  {% if providers %}
+  <div>
+    <label for="provider">Payment method</label>
+    <select id="provider" name="provider">
+      {% for p in providers %}
+        <option value="{{ p }}">{% if p == "mpesa" %}M-Pesa STK Push{% else %}Card / Bank (Paystack){% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button class="btn btn--primary btn--block" type="submit">Pay &amp; Renew</button>
+  {% else %}
+  <p class="small">Payments are not configured for this network yet.</p>
+  {% endif %}
+</form>
+{% else %}
+  <p class="small" style="margin-top:20px">No PPPoE packages are available on this network yet.</p>
+{% endif %}
+{% endblock %}

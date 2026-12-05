@@ -83,7 +83,7 @@ def redeem(isp, raw_code: str, mac: str, phone: str = ""):
     voucher.save(update_fields=["redeemed_by", "grant"])
 
     try:
-        activate_grant(grant, extend=voucher.package.kind == "hourly")
+        activate_grant(grant, extend=True)
     except ProvisioningDeferred:
         # The code is spent and the grant is queued; the guest is told to wait.
         pass

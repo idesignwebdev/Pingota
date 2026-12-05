@@ -22,9 +22,11 @@ TUNNEL_SUBNET = settings.ROUTER_TUNNEL_SUBNET
 
 class Package(UUIDModel):
     KIND = [("hourly", "Hourly pass"), ("subscription", "Subscription")]
+    SERVICE_TYPE = [("hotspot", "Hotspot"), ("pppoe", "PPPoE")]
 
     isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="packages")
     name = models.CharField(max_length=80)
+    service_type = models.CharField(max_length=12, choices=SERVICE_TYPE, default="hotspot", db_index=True)
     kind = models.CharField(max_length=13, choices=KIND, default="hourly")
     price = models.DecimalField(max_digits=10, decimal_places=2)
     duration_minutes = models.IntegerField(
@@ -65,21 +67,30 @@ class Package(UUIDModel):
 
 
 class Customer(UUIDModel):
-    """A device that has bought access at least once. Keyed by MAC per ISP."""
+    """A hotspot device (by MAC) or PPPoE subscriber (by username) per ISP."""
 
     isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="customers")
-    mac_address = models.CharField(max_length=17, db_index=True)
+    mac_address = models.CharField(max_length=17, blank=True, default="", db_index=True)
+    pppoe_username = models.CharField(max_length=60, blank=True, default="", db_index=True)
+    pppoe_password = models.CharField(max_length=512, blank=True, default="")  # encrypted
     phone = models.CharField(max_length=24, blank=True, db_index=True)
     first_seen = models.DateTimeField(auto_now_add=True)
     last_seen = models.DateTimeField(auto_now=True)
     note = models.CharField(max_length=200, blank=True)
 
     class Meta:
-        unique_together = [("isp", "mac_address")]
         verbose_name_plural = "Customers"
 
     def __str__(self):
-        return self.mac_address
+        return self.pppoe_username or self.mac_address or str(self.id)
+
+    def set_pppoe_password(self, raw: str) -> None:
+        from core.crypto import encrypt
+        self.pppoe_password = encrypt(raw) if raw else ""
+
+    def get_pppoe_password(self) -> str:
+        from core.crypto import decrypt
+        return decrypt(self.pppoe_password)
 
 
 class AccessGrant(UUIDModel):
@@ -91,7 +102,9 @@ class AccessGrant(UUIDModel):
     customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="grants")
     package = models.ForeignKey(Package, on_delete=models.PROTECT, related_name="grants")
     router = models.ForeignKey("tenants.Router", on_delete=models.SET_NULL, null=True, blank=True)
+    service_type = models.CharField(max_length=12, choices=Package.SERVICE_TYPE, default="hotspot", db_index=True)
     hotspot_username = models.CharField(max_length=60, blank=True)
+    pppoe_username = models.CharField(max_length=60, blank=True, db_index=True)
     support_code = models.CharField(max_length=24, blank=True, db_index=True)
     state = models.CharField(max_length=10, choices=STATE, default="active")
     started_at = models.DateTimeField()
@@ -110,7 +123,8 @@ class AccessGrant(UUIDModel):
         ordering = ["-started_at"]
 
     def __str__(self):
-        return f"{self.customer.mac_address} · {self.package.name}"
+        identity = self.pppoe_username or self.customer.pppoe_username or self.customer.mac_address
+        return f"{identity} · {self.package.name}"
 
     def save(self, *args, **kwargs):
         if not self.support_code:
@@ -167,6 +181,7 @@ class SessionEvent(UUIDModel):
         ("voucher_redeemed", "Voucher redeemed"),
         ("router_error", "Router error"),
         ("payment_error", "Payment error"),
+        ("staff_action", "Staff action"),
     ]
 
     isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="events")

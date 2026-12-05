@@ -166,6 +166,24 @@ def install_script(router) -> str:
 """
 
 
+def check_routeros_version(version: str) -> tuple[bool, str]:
+    """Return (is_safe, warning_message) for a reported RouterOS version string."""
+    import re
+
+    v = (version or "").strip()
+    if not v:
+        return True, ""
+    m = re.match(r"^(\d+)\.(\d+)(?:\.(\d+))?", v)
+    if not m:
+        return True, ""
+    major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    if major < 7:
+        return False, f"RouterOS {v} is v6 (EOL/unsupported WireGuard). Upgrade to RouterOS >= 7.24.6."
+    if (major, minor, patch) < (7, 24, 6):
+        return False, f"RouterOS {v} is below minimum patched v7 (7.24.6 long-term / 7.25.1 stable). Upgrade recommended."
+    return True, ""
+
+
 def report_as_connected(router, version: str = "", board: str = "") -> None:
     """The router called us: it applied the config and is reachable."""
     from apps.network.models import SessionEvent
@@ -185,3 +203,12 @@ def report_as_connected(router, version: str = "", board: str = "") -> None:
         event="connected",
         detail=f"Router installed · RouterOS {router.routeros_version or 'unknown'}",
     )
+    ok, warning = check_routeros_version(router.routeros_version)
+    if not ok and warning:
+        SessionEvent.objects.create(
+            isp=router.isp,
+            router=router,
+            event="router_error",
+            level="warn",
+            detail=warning[:400],
+        )

@@ -11,7 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.network.models import Package, Voucher
 from apps.network.vouchers import VoucherError, generate as generate_codes
-from apps.web.admin_views import current_isp, panel_required, staff_required
+from apps.web.admin_views import current_isp, log_staff_action, panel_required, staff_required
 
 
 @panel_required
@@ -79,6 +79,11 @@ def generate(request):
             made = generate_codes(
                 isp, package, count, batch=(request.POST.get("batch") or "").strip(), expires_on=expiry
             )
+            log_staff_action(
+                isp,
+                request.user,
+                f"Generated {len(made)} voucher(s) for '{package.name}' (batch='{(request.POST.get('batch') or '').strip()}')",
+            )
         except (VoucherError, ValueError) as exc:
             messages.error(request, str(exc))
             return redirect("panel:voucher_generate")
@@ -107,6 +112,7 @@ def void(request, voucher_id):
     else:
         voucher.state = "void"
         voucher.save(update_fields=["state"])
+        log_staff_action(isp, request.user, f"Voided voucher {voucher.code}")
         messages.success(request, f"{voucher.code} cancelled")
     return redirect(request.META.get("HTTP_REFERER", "/admin/vouchers/"))
 

@@ -57,7 +57,7 @@
     <details class="event-detail" open>
       <summary>Support code</summary>
       <p class="mono" style="font-weight:600; font-size:1.1rem; letter-spacing:.05em">{% if grant and grant.display_support_code %}{{ grant.display_support_code }}{% else %}{{ payment.reference }}{% endif %}</p>
-      {% if payment.provider_reference %}<p class="small muted mono" style="margin:4px 0 0">Receipt: {{ payment.provider_reference }}</p>{% endif %}
+      {% if payment.status == "paid" and payment.mpesa_receipt %}<p class="small muted mono" style="margin:4px 0 0">Receipt: {{ payment.mpesa_receipt }}</p>{% endif %}
     </details>
   </div>
 
@@ -105,7 +105,7 @@
     <details class="event-detail" open>
       <summary>Support code</summary>
       <p class="mono" style="font-weight:600; font-size:1.1rem; letter-spacing:.05em">{% if grant and grant.display_support_code %}{{ grant.display_support_code }}{% else %}{{ payment.reference }}{% endif %}</p>
-      {% if payment.provider_reference %}<p class="small muted mono" style="margin:4px 0 0">Receipt: {{ payment.provider_reference }}</p>{% endif %}
+      {% if payment.status == "paid" and payment.mpesa_receipt %}<p class="small muted mono" style="margin:4px 0 0">Receipt: {{ payment.mpesa_receipt }}</p>{% endif %}
     </details>
   </div>
 {% endif %}

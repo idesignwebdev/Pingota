@@ -91,15 +91,21 @@ def configured_for(isp) -> bool:
     )
 
 
+def normalise_phone(phone: str) -> str:
+    """Normalise Kenyan phone numbers to 2547XXXXXXXX / 2541XXXXXXXX."""
+    cleaned = (phone or "").replace("+", "").replace(" ", "").replace("-", "").strip()
+    if cleaned.startswith("0"):
+        cleaned = "254" + cleaned[1:]
+    if not cleaned.startswith("254") or len(cleaned) != 12 or not cleaned.isdigit():
+        raise MpesaError("Phone number must be in the form 2547XXXXXXXX")
+    return cleaned
+
+
 def _stk_push(cfg, payment, phone: str, *, callback_url: str, description: str) -> dict:
     if not cfg or not cfg.enabled:
         raise MpesaError("M-Pesa is not configured")
 
-    phone = phone.replace("+", "").replace(" ", "")
-    if phone.startswith("0"):
-        phone = "254" + phone[1:]
-    if not phone.startswith("254") or len(phone) != 12:
-        raise MpesaError("Phone number must be in the form 2547XXXXXXXX")
+    phone = normalise_phone(phone)
 
     shortcode = cfg.get_shortcode()
     if not shortcode:
@@ -139,13 +145,15 @@ def _stk_push(cfg, payment, phone: str, *, callback_url: str, description: str) 
 
 def stk_push(payment, phone: str) -> dict:
     """Guest pass sale: settled to the ISP's own till first, then platform till fallback."""
+    token_part = f"{payment.callback_token}/" if getattr(payment, "callback_token", "") else ""
+    callback_url = f"{settings.PUBLIC_BASE_URL}/payments/mpesa/callback/{payment.isp.slug}/{token_part}"
     cfg = getattr(payment.isp, "mpesa", None)
     if cfg and cfg.enabled and cfg.get_shortcode():
         return _stk_push(
             cfg,
             payment,
             phone,
-            callback_url=f"{settings.PUBLIC_BASE_URL}/payments/mpesa/callback/{payment.isp.slug}/",
+            callback_url=callback_url,
             description=f"{payment.isp.name} {payment.package.name}",
         )
     if platform_configured():
@@ -153,7 +161,7 @@ def stk_push(payment, phone: str) -> dict:
             PlatformMpesaConfig(),
             payment,
             phone,
-            callback_url=f"{settings.PUBLIC_BASE_URL}/payments/mpesa/callback/{payment.isp.slug}/",
+            callback_url=callback_url,
             description=f"{payment.isp.name} {payment.package.name}",
         )
     raise MpesaError("M-Pesa is not configured")
@@ -181,7 +189,7 @@ def query_stk_status(payment) -> dict:
         cfg = PlatformMpesaConfig()
     if not cfg:
         raise MpesaError("M-Pesa is not configured")
-    checkout_id = payment.provider_reference
+    checkout_id = getattr(payment, "checkout_request_id", None) or payment.provider_reference
     if not checkout_id:
         raise MpesaError("No checkout request ID recorded")
 

@@ -25,6 +25,17 @@
 
   <div class="card">
     <h3>Where it settles</h3>
+    <dl class="kv" style="margin-bottom:12px">
+      <dt>Your account (30d)</dt><dd class="mono">{{ isp.currency }} {{ own_total|floatformat:0 }}</dd>
+      <dt>Platform account (30d)</dt><dd class="mono">{{ isp.currency }} {{ platform_total|floatformat:0 }}</dd>
+      <dt>Platform fee (30d est.)</dt><dd class="mono">{{ isp.currency }} {{ bill.total_due|floatformat:0 }}</dd>
+    </dl>
+    <p class="small muted" style="margin:0 0 8px">
+      Standard fee: 2% hotspot ({{ isp.currency }} {{ bill.hotspot_fee|floatformat:0 }}) + {{ isp.currency }} 20 × {{ bill.active_pppoe_users }} active PPPoE ({{ isp.currency }} {{ bill.pppoe_fee|floatformat:0 }}), min {{ isp.currency }} {{ bill.minimum_fee|floatformat:0 }}.
+    </p>
+    {% if platform_total > 0 %}
+      <p class="small muted" style="margin:0 0 8px">Payments collected via the Pingota platform account are tracked separately for settlement/payout to you.</p>
+    {% endif %}
     {% if paystack and paystack.enabled %}
       <p class="small" style="margin:0">
         Paystack is live for card and bank payments.
@@ -44,18 +55,19 @@
   {% if payments %}
   <table>
     <thead>
-      <tr><th scope="col">Reference</th><th scope="col">Device</th><th scope="col">Pass</th><th scope="col">Provider</th><th scope="col">Status</th><th scope="col" class="num">Amount</th><th scope="col">Created</th></tr>
+      <tr><th scope="col">Reference</th><th scope="col">Device</th><th scope="col">Pass</th><th scope="col">Provider</th><th scope="col">Settlement</th><th scope="col">Status</th><th scope="col" class="num">Amount</th><th scope="col">Created</th></tr>
     </thead>
     <tbody>
       {% for p in payments %}
       <tr>
         <td class="mono">
           {{ p.reference }}
-          {% if p.provider_reference %}<div class="small muted">{{ p.provider_reference }}</div>{% endif %}
+          {% if p.mpesa_receipt %}<div class="small muted">{{ p.mpesa_receipt }}</div>{% elif p.provider_reference %}<div class="small muted">{{ p.provider_reference }}</div>{% endif %}
         </td>
         <td class="mono">{% if p.customer %}{{ p.customer.mac_address }}{% else %}<span class="muted">Unknown</span>{% endif %}</td>
         <td>{{ p.package.name }}</td>
         <td class="small">{{ p.get_provider_display }}</td>
+        <td class="small">{% if p.settlement_rail == "platform" %}<span class="badge badge--warn">Platform</span>{% else %}<span class="badge badge--ok">Own</span>{% endif %}</td>
         <td>
           {% if p.status == "paid" %}<span class="badge badge--ok">Paid</span>
           {% elif p.status == "pending" %}<span class="badge badge--warn">Pending</span>

@@ -75,12 +75,13 @@ def tick() -> dict:
     from apps.network import mikrotik
     from apps.network.provisioning import (
         expire_due_grants,
+        restore_missing_grants,
         retry_pending_grants,
         revoke_suspended_grants,
     )
     from apps.tenants.models import Router
 
-    result = {"expired": 0, "suspended": 0, "recovered": 0, "routers": 0}
+    result = {"expired": 0, "suspended": 0, "recovered": 0, "restored": 0, "routers": 0}
     try:
         result["expired"] = expire_due_grants()
     except Exception:  # noqa: BLE001 - one bad row must not kill the loop
@@ -93,6 +94,10 @@ def tick() -> dict:
         result["recovered"] = retry_pending_grants()
     except Exception:  # noqa: BLE001
         log.exception("provisioning retry failed")
+    try:
+        result["restored"] = restore_missing_grants()
+    except Exception:  # noqa: BLE001
+        log.exception("grant restore failed")
     try:
         for router in Router.objects.filter(enabled=True).select_related("isp"):
             if router.isp.service_suspended:
@@ -162,6 +167,7 @@ def start() -> None:
             try:
                 from apps.network.provisioning import (
                     expire_due_grants,
+                    restore_missing_grants,
                     retry_pending_grants,
                     revoke_suspended_grants,
                 )
@@ -173,6 +179,13 @@ def start() -> None:
                 if now - last_health >= settings.SYNC_TICK_SECONDS:
                     last_health = now
                     _sample_routers()
+                    restore_missing_grants(limit_routers=10)
+                    try:
+                        from apps.billing.service import reconcile_pending_mpesa
+
+                        reconcile_pending_mpesa(limit=10)
+                    except Exception:  # noqa: BLE001
+                        log.exception("pending mpesa reconciliation failed")
             except Exception:  # noqa: BLE001
                 log.exception("scheduler tick failed")
             time.sleep(settings.EXPIRY_TICK_SECONDS)
