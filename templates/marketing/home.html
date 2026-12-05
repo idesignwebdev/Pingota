@@ -1,35 +1,35 @@
 {% extends "marketing/base_marketing.html" %}
-{% block title %}Pingota - hotspot billing for MikroTik networks{% endblock %}
-{% block description %}Sell Wi-Fi packages on MikroTik. Guests pay by card, bank or M-Pesa and the router opens the connection. 24-hour trial, no card required.{% endblock %}
+{% block title %}Pingota - Hotspot &amp; PPPoE billing for MikroTik networks{% endblock %}
+{% block description %}Sell Wi-Fi hotspot passes and manage PPPoE subscribers on MikroTik. Customers pay by M-Pesa or card and get online automatically. 24-hour trial, no card required.{% endblock %}
 
 {% block content %}
 <section class="hero">
   <div class="wrap hero__grid">
     <div>
-      <h1>Simple, Fast and Straightforward as it is.</h1>
-      <p class="lede">Pingota is the billing layer for MikroTik hotspots. Your customers picks a package on the captive portal, pays by card, bank or M-Pesa, and gets online.</p>
+      <h1>Hotspot &amp; PPPoE billing, built for Kenyan ISPs.</h1>
+      <p class="lede">Sell prepaid Wi-Fi passes on a fast captive portal and manage monthly home or office PPPoE subscribers from one panel — with M-Pesa, vouchers, and automatic router provisioning.</p>
       <div class="hero__actions">
         <a class="btn btn--primary" href="/signup/">Start a 24-hour trial</a>
-        <a class="btn btn--secondary" href="/docs/">Read the setup guide</a>
+        <a class="btn btn--secondary" href="/pricing/">See pricing (from KES 200/mo)</a>
       </div>
     </div>
 
-    <div class="flow" role="group" aria-label="How a guest gets online">
+    <div class="flow" role="group" aria-label="How a customer gets online">
       <div class="flow__step">
         <span class="flow__num">1</span>
-        <div><strong>Your customer connects</strong><p>The hotspot opens your captive portal page on the phone.</p></div>
+        <div><strong>Customer connects or signs in</strong><p>Hotspot guests land on your mobile-first portal; PPPoE users sign in with their account username.</p></div>
       </div>
       <div class="flow__step">
         <span class="flow__num">2</span>
-        <div><strong>Your customer picks a package</strong><p>You decide the prices, durations and speed limits.</p></div>
+        <div><strong>Picks a package</strong><p>Hourly, daily, weekly, or monthly plans arranged in your preferred order.</p></div>
       </div>
       <div class="flow__step">
         <span class="flow__num">3</span>
-        <div><strong>Payment is confirmed</strong><p>Paystack or M-Pesa confirms the payment.</p></div>
+        <div><strong>Pays via M-Pesa or Card</strong><p>Instant STK Push or card checkout, verified server-side before activation.</p></div>
       </div>
       <div class="flow__step">
         <span class="flow__num">4</span>
-        <div><strong>The router opens access</strong><p>Pingota adds a hotspot user with the pass duration and speed profile.</p></div>
+        <div><strong>Router opens access</strong><p>MikroTik activates the Hotspot pass or PPPoE secret and enforces expiry automatically.</p></div>
       </div>
     </div>
   </div>
@@ -43,23 +43,23 @@
 
     <div class="feature-lead">
       <div class="card card--lead">
-        <h3>Live access</h3>
-        <p>Every active pass in one list, with the device, package, router and time left. You can add time, revoke a pass, or disconnect a session while keeping the pass for a reconnect.</p>
+        <h3>Live access &amp; PPPoE control</h3>
+        <p>Track every active hotspot session and PPPoE subscriber in one place — with device MAC or username, package, router, and remaining time.</p>
         <ul class="check-list">
-          <li>Add minutes to a pass without asking the guest to pay again.</li>
-          <li>Revoke a pass when a device is shared or abused.</li>
-          <li>Disconnect one device without touching the rest of the network.</li>
-          <li>See which router carries each pass.</li>
+          <li>Add time to an active pass without asking the customer to pay again.</li>
+          <li>Create, renew, and revoke home/office PPPoE accounts directly on MikroTik.</li>
+          <li>Disconnect or revoke a device immediately if a pass is shared or abused.</li>
+          <li>Every staff action (vouchers, price edits, extensions) is logged with who did it.</li>
         </ul>
       </div>
       <div class="feature-lead__side">
         <div class="card">
-          <h3>Speed and data per pass</h3>
-          <p>Each pass can carry a download and upload limit, an optional data allowance, and a slow profile for fair use. The router applies the limit and keeps it across reconnects.</p>
+          <h3>Speed, FUP &amp; reboot recovery</h3>
+          <p>Set download/upload limits and optional data caps per package. If a router loses power and reboots, Pingota restores active Hotspot and PPPoE users with their remaining time.</p>
         </div>
         <div class="card">
-          <h3>Router health, not guesses</h3>
-          <p>Pingota samples CPU, uptime, latency and the online count once a minute. A router that stops answering is marked unreachable and the event log keeps the record.</p>
+          <h3>Router health &amp; offline queue</h3>
+          <p>Samples CPU, uptime, latency, and online users every minute. If a router is briefly offline during payment, paid passes queue and activate automatically once it returns.</p>
         </div>
       </div>
     </div>
@@ -69,33 +69,33 @@
 <section class="section section--alt" id="network">
   <div class="wrap">
     <div class="section__head">
-      <h2>Our Key Features</h2>
+      <h2>Everything you need to run your network</h2>
     </div>
 
-    <div class="included-list">
-      <div class="included-item">
-        <h3>Paystack or M-Pesa</h3>
-        <p>Card, bank and mobile money through Paystack, or a Safaricom Daraja prompt to your own shortcode.</p>
+    <div class="grid-3" style="gap:16px">
+      <div class="card">
+        <h3>Hotspot &amp; PPPoE</h3>
+        <p class="small">Run public Wi-Fi hotspots and monthly home/office PPPoE fiber or wireless subscribers from the same dashboard.</p>
       </div>
-      <div class="included-item">
-        <h3>Self-service router onboarding</h3>
-        <p>Add a router and copy one generated block into RouterOS on your mikrotik router that sets it up.</p>
+      <div class="card">
+        <h3>M-Pesa &amp; Card Payments</h3>
+        <p class="small">Settle directly to your own Paybill/Till or Paystack account, or use platform collection with separated revenue reports.</p>
       </div>
-      <div class="included-item">
-        <h3>Hourly, daily and monthly packages</h3>
-        <p>Sell a hourly, daily or monthly package for flexible use. Each package carries its own duration, speed and device limit.</p>
+      <div class="card">
+        <h3>2-Step PPPoE Renewal</h3>
+        <p class="small">PPPoE customers verify their existing username first before paying, preventing accidental payments from walk-in guests.</p>
       </div>
-      <div class="included-item">
-        <h3>Vouchers</h3>
-        <p>An easy way to give make up for inconvenience and give offers.</p>
+      <div class="card">
+        <h3>One-Paste Router Setup</h3>
+        <p class="small">Works behind CGNAT, Starlink, or 4G/5G without a public IP. Once connected, onboarding credentials are hidden automatically.</p>
       </div>
-      <div class="included-item">
-        <h3>Captive portal</h3>
-        <p>It's lightweight and opens up in seconds.</p>
+      <div class="card">
+        <h3>Drag-and-Drop Packages</h3>
+        <p class="small">Create hourly, daily, weekly, or monthly packages and drag them into the exact order you want customers to see.</p>
       </div>
-      <div class="included-item">
-        <h3>An event log</h3>
-        <p>Connections, expiries, extensions, voucher redemptions and router errors are recorded with a time.</p>
+      <div class="card">
+        <h3>Vouchers &amp; Self-Reconnect</h3>
+        <p class="small">Print unambiguous 8-character voucher sheets for cash sales, and let guests self-reconnect with their M-Pesa receipt or support code.</p>
       </div>
     </div>
   </div>
@@ -104,8 +104,8 @@
 <section class="cta-band">
   <div class="wrap cta-band__inner">
     <div>
-      <h2>Start your free trial</h2>
-      <p>Request a panel and add your router. The trial lasts 24 hours and needs no card.</p>
+      <h2>Start your free 24-hour trial</h2>
+      <p>Request a panel, connect your MikroTik router, and pay only as you earn — starting from KES 200/month.</p>
     </div>
     <div class="cta-band__actions">
       <a class="btn btn--primary" href="/signup/">Request a panel</a>

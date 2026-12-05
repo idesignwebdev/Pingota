@@ -1,20 +1,21 @@
 {% extends "marketing/base_marketing.html" %}
 {% block title %}Pricing - Pingota{% endblock %}
-{% block description %}Pingota hosting starts at KES 200/month minimum (2% hotspot revenue + KES 20/active PPPoE user). Every network includes a 24-hour trial with no card required.{% endblock %}
+{% block description %}Pingota hosting starts at KES 200/month minimum (2% hotspot revenue + KES 20/active PPPoE user).
+Every network includes a 24-hour trial with no card required.{% endblock %}
 
 {% block content %}
 <section class="section">
   <div class="wrap">
-    <div class="section__head" {% if not other_plans %}style="text-align:center"{% endif %}>
-      <h1>{% if other_plans %}Hosting plans{% else %}Hosting plan{% endif %}</h1>
-    </div>
 
     {% if lead_plan %}
-    <div class="{% if other_plans %}pricing-grid{% endif %}" {% if not other_plans %}style="max-width:540px; margin:0 auto"{% endif %}>
+    <div class="{% if other_plans %}pricing-grid{% endif %}" {% if not other_plans
+      %}style="max-width:540px; margin:0 auto" {% endif %}>
       <div class="card card--lead pricing-card pricing-card--lead">
-        <span class="badge badge--info">{% if lead_plan.max_routers %}{{ lead_plan.max_routers }} router{{ lead_plan.max_routers|pluralize }}{% else %}Unlimited routers{% endif %}</span>
+        <span class="badge badge--info">{% if lead_plan.max_routers %}{{ lead_plan.max_routers }} router{{
+          lead_plan.max_routers|pluralize }}{% else %}Unlimited routers{% endif %}</span>
         <h2 style="margin:0">{{ lead_plan.name }}</h2>
-        <p class="pricing-card__price">{{ currency }} {{ lead_plan.monthly_price|floatformat:"0g" }}<span>minimum / {{ lead_plan.get_interval_display|lower }}</span></p>
+        <p class="pricing-card__price">{{ currency }} {{ lead_plan.monthly_price|floatformat:"0g" }}<span>minimum / {{
+            lead_plan.get_interval_display|lower }}</span></p>
         {% if lead_plan.max_routers == 0 %}
         <p>Pay as you earn: 2% of hotspot revenue + KES 20 per active PPPoE user per month (KES 200 minimum).</p>
         {% elif lead_plan.max_routers == 1 %}
@@ -27,12 +28,14 @@
           {% for feature in lead_plan.features %}
           <li>{{ feature }}</li>
           {% empty %}
-          <li>{% if lead_plan.max_routers %}Up to {{ lead_plan.max_routers }} router{{ lead_plan.max_routers|pluralize }}{% else %}Unlimited routers{% endif %}</li>
+          <li>{% if lead_plan.max_routers %}Up to {{ lead_plan.max_routers }} router{{ lead_plan.max_routers|pluralize
+            }}{% else %}Unlimited routers{% endif %}</li>
           <li>Paystack and M-Pesa to your own account</li>
           <li>Capture page, operator panel and event log</li>
           {% endfor %}
         </ul>
-        <a class="btn btn--primary" href="{% url 'panel:plan_checkout' lead_plan.code %}">Subscribe to {{ lead_plan.name }}</a>
+        <a class="btn btn--primary" href="{% url 'panel:plan_checkout' lead_plan.code %}">Subscribe to {{ lead_plan.name
+          }}</a>
       </div>
 
       {% if other_plans %}
@@ -40,7 +43,8 @@
         {% for plan in other_plans %}
         <div class="card pricing-card">
           <h3 style="margin:0">{{ plan.name }}</h3>
-          <p class="pricing-card__price">{{ currency }} {{ plan.monthly_price|floatformat:"0g" }}<span>per {{ plan.get_interval_display|lower }}</span></p>
+          <p class="pricing-card__price">{{ currency }} {{ plan.monthly_price|floatformat:"0g" }}<span>per {{
+              plan.get_interval_display|lower }}</span></p>
           {% if plan.max_routers == 0 %}
           <p>Unlimited routers. 2% hotspot + KES 20/PPPoE user.</p>
           {% elif plan.max_routers == 1 %}
@@ -48,7 +52,8 @@
           {% else %}
           <p>Up to {{ plan.max_routers }} routers. For a growing network with several sites to watch.</p>
           {% endif %}
-          <a class="btn btn--secondary" href="{% url 'panel:plan_checkout' plan.code %}">Subscribe to {{ plan.name }}</a>
+          <a class="btn btn--secondary" href="{% url 'panel:plan_checkout' plan.code %}">Subscribe to {{ plan.name
+            }}</a>
         </div>
         {% endfor %}
       </div>
@@ -90,29 +95,40 @@
     <h2>Common questions</h2>
     <div class="faq-list" style="margin-top:20px">
       <details class="faq-item">
-        <summary>Where does the guest's money go?</summary>
-        <p>Straight to your Paystack account or M-Pesa till. Pingota receives the payment confirmation and switches the
-          router on.</p>
+        <summary>How does the pay-as-you-earn pricing work?</summary>
+        <p>There are no per-router tier jumps. You pay <strong>2% of your settled hotspot revenue</strong> plus <strong>KES 20 per active PPPoE subscriber per month</strong>, with a <strong>KES 200 monthly minimum</strong> and unlimited routers.</p>
       </details>
       <details class="faq-item">
-        <summary>What happens when a pass runs out?</summary>
-        <p>The router ends the session. Each hotspot user carries a router-side time limit, so access ends even if the
-          panel is down. The panel then removes the stale user.</p>
+        <summary>Where does my customers' money go?</summary>
+        <p>Directly to your own M-Pesa Till/Paybill or Paystack account when you add your keys in Settings. If you haven't added keys yet, Pingota can collect on the platform account and separate your totals clearly in the Revenue report.</p>
       </details>
       <details class="faq-item">
-        <summary>Can I run it on my own server?</summary>
-        <p>Yes. The code is MIT licensed and the installation guide covers Docker, Dokploy and a no-Docker install.
-          Export the database and run the same image.</p>
+        <summary>Can I run both Wi-Fi hotspots and monthly PPPoE customers?</summary>
+        <p>Yes. Create Hotspot or PPPoE packages, manage your PPPoE subscribers under the PPPoE tab, and share your dedicated 2-step PPPoE renewal link so existing subscribers can sign in and pay anytime.</p>
       </details>
       <details class="faq-item">
-        <summary>Does it work behind CGNAT?</summary>
-        <p>Yes. Each router dials out over TunGuard's WireGuard-compatible tunnel, so it needs no public IP and no port
-          forwarding. The API port is reachable only from inside the tunnel.</p>
+        <summary>What happens if a router loses power or goes offline during a payment?</summary>
+        <p>Paid passes are queued safely and provisioned as soon as the router reconnects. If a router reboots after a power cut, Pingota automatically restores active Hotspot and PPPoE users with their remaining time.</p>
       </details>
       <details class="faq-item">
-        <summary>Is the trial really free?</summary>
-        <p>Yes. The trial lasts 24 hours and needs no card. We review each request during support hours before the panel
-          is created.</p>
+        <summary>How do customers recover a session if they get disconnected?</summary>
+        <p>Customers can enter their M-Pesa receipt code, voucher code, or <span class="mono">PG-</span> support code right on the captive portal to reconnect without calling you.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What happens when a pass runs out if my internet or server is down?</summary>
+        <p>Each pass carries a router-side time limit on MikroTik, so expired users are still cut off on time even if the billing server is unreachable.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Do I need a public IP on my MikroTik router?</summary>
+        <p>No. Each router dials out over a secure WireGuard tunnel, so CGNAT, Starlink, and 4G/5G uplinks work out of the box with no port forwarding.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Can I add staff without giving them access to my payment keys?</summary>
+        <p>Yes. Invite colleagues as <strong>Owner</strong>, <strong>Staff</strong>, or <strong>Read-only</strong>. Only Owners can view or edit payment settings and team access, and staff actions like voucher creation and price changes are logged.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Is the 24-hour trial really free?</summary>
+        <p>Yes. Every new network gets a 24-hour trial with no card required.</p>
       </details>
     </div>
   </div>
