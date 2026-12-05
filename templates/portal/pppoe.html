@@ -1,52 +1,90 @@
 {% extends "portal/base_portal.html" %}
-{% block title %}PPPoE Renewal - {{ isp.name }}{% endblock %}
+{% block title %}PPPoE Account Renewal - {{ isp.name }}{% endblock %}
 {% block portal %}
 <div class="portal__lead">
-  <h1>PPPoE Internet Renewal</h1>
-  <p class="lede">Enter your PPPoE username and choose a package to pay.</p>
+  <h1>PPPoE Account Renewal</h1>
+  <p class="lede">For existing home &amp; office subscribers only.</p>
 </div>
 
 {% if error %}
-  <div class="alert alert--err" role="alert" style="margin-top:16px">{{ error }}</div>
+  <div class="alert alert--err" role="alert" style="margin-top:14px">{{ error }}</div>
 {% endif %}
 
-{% if packages_qs %}
-<form method="post" class="stack-16" style="margin-top:20px" data-busy="Starting payment">
-  {% csrf_token %}
-  <div>
-    <label for="pppoe_username">PPPoE username</label>
-    <input id="pppoe_username" name="pppoe_username" type="text" required maxlength="60" placeholder="house-12b">
+{% if not customer %}
+  <div class="portal-hint" style="margin-top:14px">
+    <span style="color:var(--orange); font-weight:700" aria-hidden="true">&#9432;</span>
+    <span>
+      Sign in with your PPPoE username first to view your plan and renew.
+      Looking for Wi-Fi hotspot passes? <a href="/portal/{{ isp.slug }}/" style="color:var(--navy); font-weight:600; text-decoration:underline">Buy a pass here</a>.
+    </span>
   </div>
 
-  <div>
-    <label for="package_id">Package</label>
-    <select id="package_id" name="package_id" required>
-      {% for pkg in packages_qs %}
-        <option value="{{ pkg.id }}">{{ pkg.name }} — {{ isp.currency }} {{ pkg.price|floatformat:0 }} ({{ pkg.duration_label }})</option>
-      {% endfor %}
-    </select>
-  </div>
-
-  <div>
-    <label for="phone">M-Pesa phone number</label>
-    <input id="phone" name="phone" type="tel" maxlength="24" placeholder="0712 345 678">
-  </div>
-
-  {% if providers %}
-  <div>
-    <label for="provider">Payment method</label>
-    <select id="provider" name="provider">
-      {% for p in providers %}
-        <option value="{{ p }}">{% if p == "mpesa" %}M-Pesa STK Push{% else %}Card / M-Pesa{% endif %}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <button class="btn btn--primary btn--block" type="submit">Pay &amp; Renew</button>
-  {% else %}
-  <p class="small">Payments are not configured for this network yet.</p>
-  {% endif %}
-</form>
+  <form method="post" class="stack-16" style="margin-top:18px" data-busy="Checking account">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="lookup">
+    <div>
+      <label for="pppoe_username">PPPoE username</label>
+      <input id="pppoe_username" name="pppoe_username" type="text" required maxlength="60" placeholder="house-12b">
+    </div>
+    <button class="btn btn--primary btn--block btn--pill" type="submit">Find my account</button>
+  </form>
 {% else %}
-  <p class="small" style="margin-top:20px">No PPPoE packages are available on this network yet.</p>
+  <div class="pass" style="margin-top:14px">
+    <div class="pass__row">
+      <span>Account</span>
+      <span class="mono" style="font-weight:700">{{ customer.pppoe_username }}</span>
+    </div>
+    {% if latest_grant %}
+      <div class="pass__row">
+        <span>Status</span>
+        <span>{% if latest_grant.is_live %}Active ({{ latest_grant.time_left_label }} left){% else %}Expired{% endif %}</span>
+      </div>
+      <div class="pass__row">
+        <span>Current plan</span>
+        <span>{{ latest_grant.package.name }}</span>
+      </div>
+    {% endif %}
+  </div>
+  <p style="margin:8px 0 0; text-align:right">
+    <a class="small" href="/portal/{{ isp.slug }}/pppoe/?switch=1" style="color:var(--ink-muted); text-decoration:underline">Switch account</a>
+  </p>
+
+  {% if packages_qs %}
+  <form method="post" class="stack-16" style="margin-top:16px" data-busy="Starting payment">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="pay">
+    <div>
+      <label for="package_id">Package</label>
+      <select id="package_id" name="package_id" required>
+        {% for pkg in packages_qs %}
+          <option value="{{ pkg.id }}" {% if latest_grant and latest_grant.package_id == pkg.id %}selected{% endif %}>
+            {{ pkg.name }} — {{ isp.currency }} {{ pkg.price|floatformat:0 }} ({{ pkg.duration_label }})
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label for="phone">M-Pesa phone number</label>
+      <input id="phone" name="phone" type="tel" maxlength="24" value="{{ customer.phone|default:'' }}" placeholder="0712 345 678">
+    </div>
+
+    {% if providers %}
+    <div>
+      <label for="provider">Payment method</label>
+      <select id="provider" name="provider">
+        {% for p in providers %}
+          <option value="{{ p }}">{% if p == "mpesa" %}M-Pesa STK Push{% else %}Card / M-Pesa{% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn btn--primary btn--block btn--pill" type="submit">Pay &amp; Renew</button>
+    {% else %}
+    <p class="small">Payments are not configured for this network yet.</p>
+    {% endif %}
+  </form>
+  {% else %}
+    <p class="small" style="margin-top:16px">No PPPoE packages are available on this network yet.</p>
+  {% endif %}
 {% endif %}
 {% endblock %}

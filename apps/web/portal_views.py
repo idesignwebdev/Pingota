@@ -797,54 +797,34 @@ def my_pass(request, isp):
 
 @portal_access
 def pppoe_checkout(request, isp):
-    """Self-service PPPoE renewal/payment page (keyed by PPPoE username, no MAC needed)."""
+    """Self-service PPPoE renewal: Step 1 verifies an existing account, Step 2 pays."""
     from apps.network.models import Customer
 
     pppoe_packages = isp.packages.filter(is_active=True, service_type="pppoe")
     rails = _rails(isp)
     error = ""
+    session_key = f"pppoe_customer_{isp.id}"
+
+    if request.GET.get("switch") == "1":
+        request.session.pop(session_key, None)
+        return redirect("portal:pppoe", isp_slug=isp.slug)
+
+    customer = None
+    cid = request.session.get(session_key)
+    if cid:
+        customer = Customer.objects.filter(pk=cid, isp=isp).exclude(pppoe_username="").first()
+        if customer is None:
+            request.session.pop(session_key, None)
 
     if request.method == "POST":
-        blocked = enforce_request_limit(
-            request,
-            "pppoe_checkout_ip",
-            30,
-            60,
-            template="portal/rate_limited.html",
-            context={"isp": isp},
-            retry_url=f"/portal/{isp.slug}/pppoe/",
-            retry_label="Back to PPPoE",
-        )
-        if blocked is not None:
-            return blocked
+        action = request.POST.get("action") or ("pay" if customer and request.POST.get("package_id") else "lookup")
 
-        username = (request.POST.get("pppoe_username") or "").strip()[:60]
-        package_id = request.POST.get("package_id")
-        phone = (request.POST.get("phone") or "").strip()[:24]
-        raw_email = (request.POST.get("email") or "").strip()[:120]
-        provider = (request.POST.get("provider") or (rails[0] if rails else "")).strip().lower()
-
-        package = pppoe_packages.filter(pk=package_id).first()
-        if not username or not re.match(r"^[A-Za-z0-9._-]{2,60}$", username):
-            error = "Enter your PPPoE username (letters, digits, ., _, -)."
-        elif package is None:
-            error = "Choose a valid PPPoE package."
-        elif provider not in rails:
-            error = "That payment method is not available on this network."
-        elif provider == "mpesa" and not phone:
-            error = "Enter the M-Pesa phone number to receive the prompt."
-
-        if not error and provider == "mpesa":
-            try:
-                norm_phone = mpesa.normalise_phone(phone)
-            except mpesa.MpesaError:
-                norm_phone = re.sub(r"[^0-9]", "", phone)
-            blocked = enforce_identifier_limit(
+        if action == "lookup":
+            blocked = enforce_request_limit(
                 request,
-                "mpesa_stk",
-                3,
-                300,
-                identifier=norm_phone,
+                "pppoe_lookup_ip",
+                20,
+                60,
                 template="portal/rate_limited.html",
                 context={"isp": isp},
                 retry_url=f"/portal/{isp.slug}/pppoe/",
@@ -853,77 +833,150 @@ def pppoe_checkout(request, isp):
             if blocked is not None:
                 return blocked
 
-        if not error:
-            if provider == "mpesa":
-                settlement_rail = "isp" if mpesa.configured_for(isp) else "platform"
+            username = (request.POST.get("pppoe_username") or "").strip()[:60]
+            if not username or not re.match(r"^[A-Za-z0-9._-]{2,60}$", username):
+                error = "Enter a valid PPPoE username (letters, digits, ., _, -)."
             else:
-                ps_cfg = getattr(isp, "paystack", None)
-                has_own_ps = bool(ps_cfg and ps_cfg.enabled and (ps_cfg.get_secret() or ps_cfg.subaccount_code))
-                settlement_rail = "isp" if has_own_ps else "platform"
-
-            customer = Customer.objects.filter(isp=isp, pppoe_username=username).first()
-            if customer is None:
-                customer = Customer.objects.create(isp=isp, pppoe_username=username, phone=phone)
-                customer.set_pppoe_password(secrets.token_urlsafe(8))
-                customer.save()
-            elif phone and customer.phone != phone:
-                customer.phone = phone
-                customer.save(update_fields=["phone"])
-
-            payment = Payment.objects.create(
-                isp=isp,
-                package=package,
-                customer=customer,
-                provider=provider,
-                settlement_rail=settlement_rail,
-                reference=paystack.new_reference("ppp"),
-                amount=Decimal(package.price),
-                currency=isp.currency,
-                phone=phone,
-                status="pending",
-            )
-
-            if provider == "mpesa":
-                try:
-                    body = mpesa.stk_push(payment, phone)
-                    checkout_id = body.get("CheckoutRequestID", "")
-                    payment.provider_reference = checkout_id
-                    if checkout_id:
-                        payment.checkout_request_id = checkout_id
-                    payment.raw_response = body
-                    payment.save(update_fields=["provider_reference", "checkout_request_id", "raw_response"])
-                    return redirect("portal:status", isp_slug=isp.slug, reference=payment.reference)
-                except (mpesa.MpesaError, ValueError) as exc:
-                    payment.status = "failed"
-                    payment.failure_reason = str(exc)[:200]
-                    payment.save(update_fields=["status", "failure_reason"])
-                    error = "The M-Pesa prompt could not be sent. Check the phone number and try again."
-            else:
-                clean_num = re.sub(r"[^0-9]", "", phone) or username
-                clean_slug = re.sub(r"[^a-zA-Z0-9-]", "", isp.slug) or "guest"
-                email = raw_email if ("@" in raw_email and "." in raw_email.split("@")[-1]) else f"pppoe.{clean_num}@{clean_slug}.pingota.co.ke"
-                try:
-                    data = paystack.initialize(
-                        payment,
-                        email=email,
-                        callback_url=f"{settings.PUBLIC_BASE_URL}/payments/callback/",
-                        metadata={"pppoe_username": username},
+                found = Customer.objects.filter(isp=isp, pppoe_username__iexact=username).first()
+                if found is None:
+                    support = f" Call {isp.support_phone}." if isp.support_phone else ""
+                    error = (
+                        f"No PPPoE account found for '{username}'. This page is only for existing "
+                        f"home/office subscribers.{support}"
                     )
-                    payment.checkout_url = data.get("authorization_url", "")
-                    payment.raw_response = data
-                    payment.save(update_fields=["checkout_url", "raw_response"])
-                    return redirect(payment.checkout_url)
-                except paystack.PaystackError as exc:
-                    payment.status = "failed"
-                    payment.failure_reason = str(exc)[:200]
-                    payment.save(update_fields=["status", "failure_reason"])
-                    error = "Card payment is unavailable right now. Try M-Pesa."
+                else:
+                    request.session[session_key] = str(found.id)
+                    customer = found
+        else:
+            blocked = enforce_request_limit(
+                request,
+                "pppoe_checkout_ip",
+                30,
+                60,
+                template="portal/rate_limited.html",
+                context={"isp": isp},
+                retry_url=f"/portal/{isp.slug}/pppoe/",
+                retry_label="Back to PPPoE",
+            )
+            if blocked is not None:
+                return blocked
+
+            if customer is None:
+                username = (request.POST.get("pppoe_username") or "").strip()[:60]
+                customer = Customer.objects.filter(isp=isp, pppoe_username__iexact=username).first() if username else None
+            if customer is None:
+                support = f" Call {isp.support_phone}." if isp.support_phone else ""
+                error = f"Sign in with your PPPoE username first.{support}"
+            else:
+                package_id = request.POST.get("package_id")
+                phone = (request.POST.get("phone") or customer.phone or "").strip()[:24]
+                raw_email = (request.POST.get("email") or "").strip()[:120]
+                provider = (request.POST.get("provider") or (rails[0] if rails else "")).strip().lower()
+
+                package = pppoe_packages.filter(pk=package_id).first()
+                if package is None:
+                    error = "Choose a valid PPPoE package."
+                elif provider not in rails:
+                    error = "That payment method is not available on this network."
+                elif provider == "mpesa" and not phone:
+                    error = "Enter the M-Pesa phone number to receive the prompt."
+
+                if not error and provider == "mpesa":
+                    try:
+                        norm_phone = mpesa.normalise_phone(phone)
+                    except mpesa.MpesaError:
+                        norm_phone = re.sub(r"[^0-9]", "", phone)
+                    blocked = enforce_identifier_limit(
+                        request,
+                        "mpesa_stk",
+                        3,
+                        300,
+                        identifier=norm_phone,
+                        template="portal/rate_limited.html",
+                        context={"isp": isp},
+                        retry_url=f"/portal/{isp.slug}/pppoe/",
+                        retry_label="Back to PPPoE",
+                    )
+                    if blocked is not None:
+                        return blocked
+
+                if not error:
+                    if provider == "mpesa":
+                        settlement_rail = "isp" if mpesa.configured_for(isp) else "platform"
+                    else:
+                        ps_cfg = getattr(isp, "paystack", None)
+                        has_own_ps = bool(ps_cfg and ps_cfg.enabled and (ps_cfg.get_secret() or ps_cfg.subaccount_code))
+                        settlement_rail = "isp" if has_own_ps else "platform"
+
+                    if phone and customer.phone != phone:
+                        customer.phone = phone
+                        customer.save(update_fields=["phone"])
+
+                    payment = Payment.objects.create(
+                        isp=isp,
+                        package=package,
+                        customer=customer,
+                        provider=provider,
+                        settlement_rail=settlement_rail,
+                        reference=paystack.new_reference("ppp"),
+                        amount=Decimal(package.price),
+                        currency=isp.currency,
+                        phone=phone,
+                        status="pending",
+                    )
+
+                    if provider == "mpesa":
+                        try:
+                            body = mpesa.stk_push(payment, phone)
+                            checkout_id = body.get("CheckoutRequestID", "")
+                            payment.provider_reference = checkout_id
+                            if checkout_id:
+                                payment.checkout_request_id = checkout_id
+                            payment.raw_response = body
+                            payment.save(update_fields=["provider_reference", "checkout_request_id", "raw_response"])
+                            return redirect("portal:status", isp_slug=isp.slug, reference=payment.reference)
+                        except (mpesa.MpesaError, ValueError) as exc:
+                            payment.status = "failed"
+                            payment.failure_reason = str(exc)[:200]
+                            payment.save(update_fields=["status", "failure_reason"])
+                            error = "The M-Pesa prompt could not be sent. Check the phone number and try again."
+                    else:
+                        clean_num = re.sub(r"[^0-9]", "", phone) or customer.pppoe_username
+                        clean_slug = re.sub(r"[^a-zA-Z0-9-]", "", isp.slug) or "guest"
+                        email = raw_email if ("@" in raw_email and "." in raw_email.split("@")[-1]) else f"pppoe.{clean_num}@{clean_slug}.pingota.co.ke"
+                        try:
+                            data = paystack.initialize(
+                                payment,
+                                email=email,
+                                callback_url=f"{settings.PUBLIC_BASE_URL}/payments/callback/",
+                                metadata={"pppoe_username": customer.pppoe_username},
+                            )
+                            payment.checkout_url = data.get("authorization_url", "")
+                            payment.raw_response = data
+                            payment.save(update_fields=["checkout_url", "raw_response"])
+                            return redirect(payment.checkout_url)
+                        except paystack.PaystackError as exc:
+                            payment.status = "failed"
+                            payment.failure_reason = str(exc)[:200]
+                            payment.save(update_fields=["status", "failure_reason"])
+                            error = "Card payment is unavailable right now. Try M-Pesa."
+
+    latest_grant = None
+    if customer:
+        latest_grant = (
+            AccessGrant.objects.filter(isp=isp, customer=customer, service_type="pppoe")
+            .select_related("package")
+            .order_by("-expires_at")
+            .first()
+        )
 
     return render(
         request,
         "portal/pppoe.html",
         {
             "isp": isp,
+            "customer": customer,
+            "latest_grant": latest_grant,
             "packages_qs": pppoe_packages,
             "providers": rails,
             "error": error,
