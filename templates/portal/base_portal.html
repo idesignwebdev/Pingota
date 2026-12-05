@@ -1,16 +1,47 @@
 {% extends "base.html" %}
 {% block body %}
 <div class="portal">
-  <header class="portal__top">
-    <div class="wrap portal__top-inner">
-      <div class="portal__brand">{% include "partials/logo.svg" %} {{ isp.name|default:"Pingota" }}</div>
-    </div>
-  </header>
-  <main class="portal__main" id="main">
-    {% block portal %}{% endblock %}
-    {% if isp.support_phone %}
-      <p class="portal__help">Need help? Call <a href="tel:{{ isp.support_phone }}">{{ isp.support_phone }}</a></p>
+  {% if isp %}
+  <nav class="portal__tabs" aria-label="Portal sections">
+    <a class="portal__tab {% if request.resolver_match.url_name in 'isp_index,index,packages' %}is-active{% endif %}" href="/portal/{{ isp.slug }}/">Packages</a>
+    <a class="portal__tab {% if request.resolver_match.url_name == 'my_pass' %}is-active{% endif %}" href="/portal/{{ isp.slug }}/pass/">My pass</a>
+    <a class="portal__tab {% if request.resolver_match.url_name == 'pppoe' %}is-active{% endif %}" href="/portal/{{ isp.slug }}/pppoe/">PPPoE</a>
+  </nav>
+  {% endif %}
+
+  <div class="portal__phone">
+    <div class="portal__handle" aria-hidden="true"></div>
+    {% if isp %}
+    <header class="portal__banner">
+      <div class="portal__brand-box">
+        <div class="portal__brand-name">
+          {% include "partials/logo.svg" %}
+          <span>{{ isp.name }}</span>
+        </div>
+        {% if isp.support_phone %}
+          <a class="portal__brand-sub" href="tel:{{ isp.support_phone }}">Tap to call or text {{ isp.support_phone }}</a>
+        {% else %}
+          <span class="portal__brand-sub" style="color:var(--ink-muted)">Instant Wi-Fi access</span>
+        {% endif %}
+      </div>
+      <div class="portal__banner-actions">
+        <a class="portal__banner-link" href="/portal/{{ isp.slug }}/pass/">
+          <span>My pass</span>
+        </a>
+        <a class="portal__banner-link" href="/portal/{{ isp.slug }}/packages/">
+          <span>Shop</span>
+        </a>
+      </div>
+    </header>
     {% endif %}
-  </main>
+
+    <main class="portal__main" id="main">
+      {% block portal %}{% endblock %}
+    </main>
+  </div>
+
+  {% if isp.support_phone %}
+    <p class="portal__help">Need help? Call <a href="tel:{{ isp.support_phone }}">{{ isp.support_phone }}</a></p>
+  {% endif %}
 </div>
 {% endblock %}

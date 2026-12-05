@@ -21,6 +21,7 @@ urlpatterns = [
     path("admin/pppoe/add/", admin_views.pppoe_add, name="pppoe_add"),
     path("admin/packages/", admin_views.packages, name="packages"),
     path("admin/packages/add/", admin_views.package_form, name="package_add"),
+    path("admin/packages/reorder/", admin_views.package_reorder, name="package_reorder"),
     path("admin/packages/<uuid:package_id>/", admin_views.package_form, name="package_edit"),
     path("admin/revenue/", admin_views.revenue, name="revenue"),
     path("admin/settings/", admin_views.settings_view, name="settings"),
