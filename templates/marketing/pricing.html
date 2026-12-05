@@ -1,41 +1,37 @@
 {% extends "marketing/base_marketing.html" %}
 {% block title %}Pricing - Pingota{% endblock %}
-{% block description %}Pingota hosting starts at KES 200/month minimum (2% hotspot revenue + KES 20/active PPPoE user).
-Every network includes a 24-hour trial with no card required.{% endblock %}
+{% block description %}Pingota hosting starts at KES 200/month minimum (2% hotspot revenue + KES 20/active PPPoE user). Every network includes a 24-hour trial with no card required.{% endblock %}
 
 {% block content %}
 <section class="section">
   <div class="wrap">
+    <div class="section__head" {% if not other_plans %}style="text-align:center"{% endif %}>
+      <h1>{% if other_plans %}Hosting plans{% else %}Hosting plan{% endif %}</h1>
+    </div>
 
     {% if lead_plan %}
-    <div class="{% if other_plans %}pricing-grid{% endif %}" {% if not other_plans
-      %}style="max-width:540px; margin:0 auto" {% endif %}>
+    <div class="{% if other_plans %}pricing-grid{% endif %}" {% if not other_plans %}style="max-width:540px; margin:0 auto"{% endif %}>
       <div class="card card--lead pricing-card pricing-card--lead">
-        <span class="badge badge--info">{% if lead_plan.max_routers %}{{ lead_plan.max_routers }} router{{
-          lead_plan.max_routers|pluralize }}{% else %}Unlimited routers{% endif %}</span>
+        <span class="badge badge--info">{% if lead_plan.max_routers %}{{ lead_plan.max_routers }} router{{ lead_plan.max_routers|pluralize }}{% else %}Unlimited routers{% endif %}</span>
         <h2 style="margin:0">{{ lead_plan.name }}</h2>
-        <p class="pricing-card__price">{{ currency }} {{ lead_plan.monthly_price|floatformat:"0g" }}<span>minimum / {{
-            lead_plan.get_interval_display|lower }}</span></p>
+        <p class="pricing-card__price">{{ currency }} {{ lead_plan.monthly_price|floatformat:"0g" }}<span>minimum / {{ lead_plan.get_interval_display|lower }}</span></p>
         {% if lead_plan.max_routers == 0 %}
         <p>Pay as you earn: 2% of hotspot revenue + KES 20 per active PPPoE user per month (KES 200 minimum).</p>
         {% elif lead_plan.max_routers == 1 %}
         <p>One router. For a single hotspot that is finding its first customers.</p>
         {% else %}
-        <p>For an estate, campus or market with up to {{ lead_plan.max_routers }} routers. Add a router when the next
-          block comes online.</p>
+        <p>For an estate, campus or market with up to {{ lead_plan.max_routers }} routers. Add a router when the next block comes online.</p>
         {% endif %}
         <ul class="check-list">
           {% for feature in lead_plan.features %}
           <li>{{ feature }}</li>
           {% empty %}
-          <li>{% if lead_plan.max_routers %}Up to {{ lead_plan.max_routers }} router{{ lead_plan.max_routers|pluralize
-            }}{% else %}Unlimited routers{% endif %}</li>
+          <li>{% if lead_plan.max_routers %}Up to {{ lead_plan.max_routers }} router{{ lead_plan.max_routers|pluralize }}{% else %}Unlimited routers{% endif %}</li>
           <li>Paystack and M-Pesa to your own account</li>
           <li>Capture page, operator panel and event log</li>
           {% endfor %}
         </ul>
-        <a class="btn btn--primary" href="{% url 'panel:plan_checkout' lead_plan.code %}">Subscribe to {{ lead_plan.name
-          }}</a>
+        <a class="btn btn--primary" href="{% url 'panel:plan_checkout' lead_plan.code %}">Subscribe to {{ lead_plan.name }}</a>
       </div>
 
       {% if other_plans %}
@@ -43,8 +39,7 @@ Every network includes a 24-hour trial with no card required.{% endblock %}
         {% for plan in other_plans %}
         <div class="card pricing-card">
           <h3 style="margin:0">{{ plan.name }}</h3>
-          <p class="pricing-card__price">{{ currency }} {{ plan.monthly_price|floatformat:"0g" }}<span>per {{
-              plan.get_interval_display|lower }}</span></p>
+          <p class="pricing-card__price">{{ currency }} {{ plan.monthly_price|floatformat:"0g" }}<span>per {{ plan.get_interval_display|lower }}</span></p>
           {% if plan.max_routers == 0 %}
           <p>Unlimited routers. 2% hotspot + KES 20/PPPoE user.</p>
           {% elif plan.max_routers == 1 %}
@@ -52,8 +47,7 @@ Every network includes a 24-hour trial with no card required.{% endblock %}
           {% else %}
           <p>Up to {{ plan.max_routers }} routers. For a growing network with several sites to watch.</p>
           {% endif %}
-          <a class="btn btn--secondary" href="{% url 'panel:plan_checkout' plan.code %}">Subscribe to {{ plan.name
-            }}</a>
+          <a class="btn btn--secondary" href="{% url 'panel:plan_checkout' plan.code %}">Subscribe to {{ plan.name }}</a>
         </div>
         {% endfor %}
       </div>
