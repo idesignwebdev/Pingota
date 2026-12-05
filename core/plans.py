@@ -79,12 +79,28 @@ def calculate_isp_bill(isp, *, days: int = 30) -> dict:
     }
 
 
+LEGACY_PLAN_CODES = ("starter", "growth", "scale")
+
+
 def ensure_subscription_plans() -> list[SubscriptionPlan]:
-    """Create any missing plan rows without overwriting an edited price."""
+    """Ensure the canonical ``standard`` plan exists and remove legacy fixed tiers."""
+    from apps.billing.models import PlanPayment
+    from apps.tenants.models import Isp
+
     created = []
     for spec in PLAN_SPECS:
         defaults = {key: value for key, value in spec.items() if key != "code"}
         plan, was_created = SubscriptionPlan.objects.get_or_create(code=spec["code"], defaults=defaults)
         if was_created:
             created.append(plan)
+
+    standard = SubscriptionPlan.objects.filter(code="standard").first()
+    if standard:
+        legacy_ids = list(
+            SubscriptionPlan.objects.filter(code__in=LEGACY_PLAN_CODES).values_list("pk", flat=True)
+        )
+        if legacy_ids:
+            PlanPayment.objects.filter(plan_id__in=legacy_ids).update(plan=standard)
+            Isp.objects.filter(plan__in=LEGACY_PLAN_CODES).update(plan="standard")
+            SubscriptionPlan.objects.filter(pk__in=legacy_ids).delete()
     return created
