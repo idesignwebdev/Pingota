@@ -5,10 +5,6 @@
 {% block content %}
 <section class="section">
   <div class="wrap">
-    <div class="section__head" {% if not other_plans %}style="text-align:center"{% endif %}>
-      <h1>{% if other_plans %}Hosting plans{% else %}Hosting plan{% endif %}</h1>
-    </div>
-
     {% if lead_plan %}
     <div class="{% if other_plans %}pricing-grid{% endif %}" {% if not other_plans %}style="max-width:540px; margin:0 auto"{% endif %}>
       <div class="card card--lead pricing-card pricing-card--lead">
