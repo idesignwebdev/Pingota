@@ -5,12 +5,12 @@
 {% block content %}
 <section class="section">
   <div class="wrap">
-    <div class="section__head">
-      <h1>Hosting plans</h1>
+    <div class="section__head" {% if not other_plans %}style="text-align:center"{% endif %}>
+      <h1>{% if other_plans %}Hosting plans{% else %}Hosting plan{% endif %}</h1>
     </div>
 
     {% if lead_plan %}
-    <div class="pricing-grid">
+    <div class="{% if other_plans %}pricing-grid{% endif %}" {% if not other_plans %}style="max-width:540px; margin:0 auto"{% endif %}>
       <div class="card card--lead pricing-card pricing-card--lead">
         <span class="badge badge--info">{% if lead_plan.max_routers %}{{ lead_plan.max_routers }} router{{ lead_plan.max_routers|pluralize }}{% else %}Unlimited routers{% endif %}</span>
         <h2 style="margin:0">{{ lead_plan.name }}</h2>
