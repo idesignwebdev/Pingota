@@ -78,12 +78,34 @@ class PppoeAndPricingTests(TestCase):
         self.assertEqual(grant.state, "expired")
 
     def test_portal_pppoe_checkout_and_settlement(self):
+        # Step 1: Unknown PPPoE username must be rejected (no payment form, no Payment created)
+        resp_unknown = self.client.post(
+            f"/portal/{self.isp.slug}/pppoe/",
+            {"action": "lookup", "pppoe_username": "unknown-user"},
+        )
+        self.assertEqual(resp_unknown.status_code, 200)
+        self.assertContains(resp_unknown, "No PPPoE account found")
+        self.assertEqual(Payment.objects.filter(isp=self.isp).count(), 0)
+
+        sub = Customer.objects.create(isp=self.isp, pppoe_username="shop-04", phone="0712345678")
+        sub.set_pppoe_password("shop-pass")
+        sub.save()
+
+        # Step 1 (valid): Sign in / look up existing account
+        resp_lookup = self.client.post(
+            f"/portal/{self.isp.slug}/pppoe/",
+            {"action": "lookup", "pppoe_username": "shop-04"},
+        )
+        self.assertEqual(resp_lookup.status_code, 200)
+        self.assertContains(resp_lookup, "Pay &amp; Renew")
+
+        # Step 2: Pay for the signed-in account
         with patch("apps.billing.mpesa.stk_push") as mock_stk:
             mock_stk.return_value = {"ResponseCode": "0", "CheckoutRequestID": "ws_CO_ppp_1"}
             resp = self.client.post(
                 f"/portal/{self.isp.slug}/pppoe/",
                 {
-                    "pppoe_username": "shop-04",
+                    "action": "pay",
                     "package_id": str(self.pkg_ppp.id),
                     "phone": "0712345678",
                     "provider": "mpesa",
