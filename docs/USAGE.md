@@ -140,7 +140,7 @@ grows.
 
 | Role | Can reach |
 | --- | --- |
-| Platform owner (`ADMIN_USERNAME`) | `/django-admin/` only — approves signups, sees all tenants |
+| Platform owner (`ADMIN_USERNAME`) | `/django-admin/` only — sees all tenants and signup records |
 | ISP owner | `/admin/`, every section for their own network |
 | ISP staff | Same panel; the role field is recorded for audit |
 

@@ -61,16 +61,16 @@ def send_alert(
     threading.Thread(target=_deliver, daemon=True).start()
 
 
-def notify_signup(signup) -> None:
-    """Alert platform owner when an ISP requests an account."""
+def notify_signup(signup, isp=None) -> None:
+    """Alert platform owner when an ISP opens a panel."""
     base_url = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
-    admin_url = (
-        f"{base_url}/django-admin/accounts/signuprequest/{signup.pk}/change/"
-        if base_url
-        else ""
-    )
+    if isp is not None:
+        path = f"/django-admin/tenants/isp/{isp.pk}/change/"
+    else:
+        path = f"/django-admin/accounts/signuprequest/{signup.pk}/change/"
+    admin_url = f"{base_url}{path}" if base_url else ""
     send_alert(
-        title="New ISP Signup Request",
+        title="New ISP Signed Up",
         message=(
             f"Business: {signup.business_name}\n"
             f"Contact: {signup.contact_name or 'N/A'}\n"

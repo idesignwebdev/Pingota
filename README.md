@@ -110,7 +110,7 @@ Covers idempotent/concurrent payment callbacks, forged callback rejection, amoun
 ```text
 config/          Django settings, URLs, WSGI, security & tenant-guard middleware
 core/            UUIDModel, Fernet crypto, earnings-based plans, background scheduler, rate-limit/lockout security
-apps/accounts/   Operator memberships, auth backend, ISP signup approval
+apps/accounts/   Operator memberships, auth backend, self-service ISP signup
 apps/tenants/    Isp, Router + onboarding state, MpesaConfig, PaystackConfig, SubscriptionPlan
 apps/network/    Package (Hotspot/PPPoE), Customer, AccessGrant, Voucher, FUP, RouterOS API client
 apps/billing/    Payment, PlanPayment, WebhookEvent, Daraja STK, Paystack, settlement service

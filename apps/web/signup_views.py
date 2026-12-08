@@ -1,19 +1,26 @@
 """ISP signup from the marketing site.
 
-Collects the request into SignupRequest. No tenant is created here: an operator
-approves it, which creates the ISP, its first login and a welcome screen. That
-keeps spam and typo'd emails from consuming router tunnel addresses.
+The account is created immediately: tenant, owner login and a 24-hour trial.
+The operator is signed in and sent to router onboarding.
 """
 from __future__ import annotations
 
 import logging
 
+from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import login
+from django.db import IntegrityError
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods, require_POST
 
+from apps.accounts.forms import SignupForm
 from apps.accounts.models import SignupRequest
-from apps.accounts.services import SignupError, approve_signup
+from apps.accounts.services import (
+    SignupError,
+    approve_signup,
+    create_self_service_account,
+)
 from core.security import rate_limit
 
 log = logging.getLogger(__name__)
@@ -22,44 +29,56 @@ log = logging.getLogger(__name__)
 @rate_limit("signup", limit=10, window=3600, methods=("POST",), retry_url="/signup/")
 @require_http_methods(["GET", "POST"])
 def signup(request):
+    if request.user.is_authenticated:
+        return redirect("panel:overview")
+
+    form = SignupForm(request.POST or None)
     if request.method == "POST":
-        data = request.POST
-        required = {
-            "business_name": "the network name",
-            "email": "an email address",
-            "phone": "a phone number",
-        }
-        missing = [label for field, label in required.items() if not (data.get(field) or "").strip()]
-        if missing:
-            return render(
-                request,
-                "marketing/signup.html",
-                {"form": data, "error": f"Still needed: {', '.join(missing)}."},
-                status=400,
+        if form.is_valid():
+            data = form.cleaned_data
+            signup_req = SignupRequest.objects.create(
+                business_name=data["business_name"],
+                contact_name=data["contact_name"],
+                email=data["email"],
+                phone=data["phone"],
+                county=data["county"],
+                routers=data["routers"],
+                note=data["note"],
             )
+            try:
+                isp, user = create_self_service_account(
+                    signup_req, data["password1"]
+                )
+            except SignupError as exc:
+                signup_req.status = "rejected"
+                signup_req.save(update_fields=["status"])
+                form.add_error(None, str(exc))
+            except IntegrityError:
+                log.exception("Self-service signup raced for %s", data["email"])
+                signup_req.status = "rejected"
+                signup_req.save(update_fields=["status"])
+                form.add_error(
+                    None,
+                    "An account with this email already exists. Sign in instead.",
+                )
+            else:
+                try:
+                    from core import alerts
 
-        signup_req = SignupRequest.objects.create(
-            business_name=data["business_name"].strip()[:120],
-            contact_name=(data.get("contact_name") or "").strip()[:120],
-            email=data["email"].strip()[:254],
-            phone=data["phone"].strip()[:24],
-            county=(data.get("county") or "").strip()[:60],
-            routers=max(1, min(int(data.get("routers") or 1), 500)),
-            note=(data.get("note") or "").strip()[:400],
-        )
-        try:
-            from core import alerts
+                    alerts.notify_signup(signup_req, isp)
+                except Exception:
+                    log.exception("Signup alert could not be sent for %s", isp.slug)
 
-            alerts.notify_signup(signup_req)
-        except Exception:
-            pass
-        return redirect("signup_done")
+                login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0])
+                messages.success(
+                    request,
+                    f"{isp.name} is ready. Add your first router to start selling access.",
+                )
+                return redirect("panel:network")
 
-    return render(request, "marketing/signup.html", {})
+        return render(request, "marketing/signup.html", {"form": form}, status=400)
 
-
-def signup_done(request):
-    return render(request, "marketing/signup_done.html", {})
+    return render(request, "marketing/signup.html", {"form": form})
 
 
 @require_POST

@@ -68,7 +68,7 @@
   - **ISP `staff` (`ROLE_RANK=1`):** Can view panel, manage packages, vouchers, routers (add/test/regenerate), extend/revoke grants, disconnect devices. Cannot access `settings` or `team`.
   - **ISP `readonly` (`ROLE_RANK=0`):** Read-only panel views (`overview`, `live`, `network`, `customers`, `packages`, `revenue`, `vouchers` list/sheet).
 - **Public Endpoints (`config/urls.py`, `apps/web/portal_urls.py`, `apps/billing/urls.py`):**
-  - Marketing: `/`, `/pricing/`, `/docs/`, `/signup/`, `/signup/done/`
+  - Marketing: `/`, `/pricing/`, `/docs/`, `/signup/` (`/signup/done/` redirects to the form)
   - Health: `/healthz/`, `/health`, `/health/`
   - Router onboarding: `/routers/<token>/report/` (token-auth, `@csrf_exempt`)
   - Captive portal: `/portal/*` (`index`, `packages`, `checkout`, `status`, `status_state`, `my_pass`, `hotspot/login.html`, `voucher`, `reconcile`)

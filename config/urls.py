@@ -18,7 +18,10 @@ urlpatterns = [
     path("pricing/", marketing_views.pricing, name="pricing"),
     path("docs/", TemplateView.as_view(template_name="marketing/docs.html"), name="docs"),
     path("signup/", signup_views.signup, name="signup"),
-    path("signup/done/", signup_views.signup_done, name="signup_done"),
+    path(
+        "signup/done/",
+        RedirectView.as_view(pattern_name="signup", permanent=False),
+    ),
     path("signup/<uuid:request_id>/approve/", signup_views.approve, name="signup_approve"),
     # Router call-home after its install script runs (no session, token auth).
     path("routers/<str:token>/report/", onboarding_views.router_report, name="router_report"),

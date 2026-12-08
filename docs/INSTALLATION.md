@@ -211,12 +211,14 @@ the router's default profile.
 The `ADMIN_*` account is the **platform owner**: it has no network attached, so `/admin/` returns 404
 by design and `/django-admin/` shows signup requests.
 
-Two ways to create an ISP:
+**Self-service** — an ISP fills `/signup/` with a network name, email, phone, and password. The
+account is created immediately: the ISP, its owner login, a 24-hour trial, and the portal at
+`/portal/<slug>/`. The platform owner gets an alert and sees the new tenant in
+`/django-admin/tenants/isp/`.
 
-**Self-service** — an ISP fills `/signup/`. The owner opens
-`/django-admin/accounts/signuprequest/`, selects the request, and runs the "Approve" action. That
-creates the ISP, its first owner login (the temporary password is shown once), and the portal at
-`/portal/<slug>/`.
+**Pending request** — a request that was left unapproved (for example, created before self-service
+signup was enabled) can still be approved from `/django-admin/accounts/signuprequest/`. That creates
+the ISP and a temporary password, shown once.
 
 **Direct** — in `/django-admin/tenants/isp/`, add an ISP, then add a `Membership` pointing at any
 existing user.

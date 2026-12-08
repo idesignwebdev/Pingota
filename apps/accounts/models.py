@@ -23,9 +23,10 @@ class Membership(UUIDModel):
 
 
 class SignupRequest(UUIDModel):
-    """An ISP asking for an account from the marketing site.
+    """A record of an ISP that signed up from the marketing site.
 
-    Kept separate from Isp so spam and unverified emails never create a tenant.
+    The account is created immediately; this row stays for the platform owner's
+    audit trail and for requests that predate self-service signup.
     """
 
     STATUS = [("pending", "Pending"), ("approved", "Approved"), ("rejected", "Rejected")]

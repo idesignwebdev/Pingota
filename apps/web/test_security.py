@@ -109,16 +109,31 @@ class SignupRateLimitTests(TestCase):
         cache.clear()
 
     def test_eleventh_signup_from_one_address_is_refused(self):
-        payload = {
-            "business_name": "Kondele Fibre",
-            "email": "owner@example.com",
-            "phone": "0712000000",
-        }
-        for _ in range(10):
-            response = self.client.post("/signup/", payload)
+        for index in range(10):
+            response = self.client.post(
+                "/signup/",
+                {
+                    "business_name": f"Kondele Fibre {index}",
+                    "email": f"owner{index}@example.com",
+                    "phone": "0712000000",
+                    "password1": "V7!mQ2#pL8@x",
+                    "password2": "V7!mQ2#pL8@x",
+                    "routers": 1,
+                },
+            )
             self.assertEqual(response.status_code, 302)
 
-        response = self.client.post("/signup/", payload)
+        response = self.client.post(
+            "/signup/",
+            {
+                "business_name": "Kondele Fibre 11",
+                "email": "owner11@example.com",
+                "phone": "0712000000",
+                "password1": "V7!mQ2#pL8@x",
+                "password2": "V7!mQ2#pL8@x",
+                "routers": 1,
+            },
+        )
         self.assertEqual(response.status_code, 429)
         self.assertContains(response, "Too many tries", status_code=429)
         self.assertIn("Retry-After", response)

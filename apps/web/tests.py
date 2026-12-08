@@ -407,6 +407,116 @@ class SignupApprovalTests(TestCase):
         self.assertTrue(Membership.objects.filter(user__username="amina@example.com", isp=isp).exists())
 
 
+class SelfServiceSignupTests(TestCase):
+    def payload(self, **overrides):
+        data = {
+            "business_name": "Kondele Fibre",
+            "contact_name": "Amina",
+            "county": "Kisumu",
+            "email": "Amina@Example.com",
+            "phone": "0712000000",
+            "password1": "V7!mQ2#pL8@x",
+            "password2": "V7!mQ2#pL8@x",
+            "routers": 2,
+            "note": "",
+        }
+        data.update(overrides)
+        return data
+
+    def test_signup_page_renders_the_password_fields(self):
+        response = self.client.get("/signup/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Create your panel")
+        self.assertContains(response, 'name="password1"')
+        self.assertContains(response, 'name="password2"')
+
+    def test_signup_creates_the_account_and_signs_in(self):
+        response = self.client.post("/signup/", self.payload())
+
+        self.assertRedirects(response, "/admin/network/", fetch_redirect_response=False)
+        isp = Isp.objects.get(name="Kondele Fibre")
+        self.assertEqual(isp.plan, "trial")
+        self.assertIsNotNone(isp.trial_ends_at)
+        self.assertGreater(isp.trial_ends_at, timezone.now())
+
+        user = get_user_model().objects.get(username="amina@example.com")
+        self.assertTrue(user.check_password("V7!mQ2#pL8@x"))
+        self.assertTrue(
+            Membership.objects.filter(user=user, isp=isp, role="owner").exists()
+        )
+        self.assertEqual(
+            self.client.session["_auth_user_id"], str(user.pk)
+        )
+        self.assertEqual(
+            SignupRequest.objects.get(email="amina@example.com").status, "approved"
+        )
+        self.assertEqual(self.client.get("/admin/network/").status_code, 200)
+
+    def test_existing_email_is_rejected_without_creating_a_tenant(self):
+        get_user_model().objects.create_user(
+            username="amina@example.com", password="old-password-123"
+        )
+
+        response = self.client.post(
+            "/signup/", self.payload(email="AMINA@example.com")
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(
+            response,
+            "An account with this email already exists. Sign in instead.",
+            status_code=400,
+        )
+        self.assertFalse(Isp.objects.filter(name="Kondele Fibre").exists())
+        self.assertFalse(SignupRequest.objects.exists())
+
+    def test_platform_email_cannot_create_a_network(self):
+        get_user_model().objects.create_superuser(
+            username="platform@example.com",
+            email="platform@example.com",
+            password="platform-pass-123",
+        )
+
+        response = self.client.post(
+            "/signup/", self.payload(email="platform@example.com")
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "already exists", status_code=400)
+        self.assertFalse(Isp.objects.exists())
+        self.assertFalse(SignupRequest.objects.exists())
+
+    def test_password_mismatch_is_rejected(self):
+        response = self.client.post(
+            "/signup/", self.payload(password2="V7!mQ2#pL8@y")
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "The two passwords do not match.", status_code=400)
+        self.assertFalse(Isp.objects.filter(name="Kondele Fibre").exists())
+
+    def test_weak_password_is_rejected(self):
+        response = self.client.post(
+            "/signup/", self.payload(password1="short", password2="short")
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "too short", status_code=400)
+        self.assertFalse(Isp.objects.filter(name="Kondele Fibre").exists())
+
+    def test_signed_in_operator_does_not_see_the_signup_form(self):
+        isp = Isp.objects.create(name="Net", slug="net")
+        operator = operator_for(isp)
+        self.client.force_login(operator)
+
+        response = self.client.get("/signup/")
+
+        self.assertRedirects(
+            response, "/admin/", fetch_redirect_response=False
+        )
+
+
 class TrialEnforcementTests(TestCase):
     def setUp(self):
         self.isp = Isp.objects.create(name="Net", slug="net")
