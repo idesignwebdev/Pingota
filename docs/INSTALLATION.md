@@ -135,6 +135,52 @@ tunnel subnet, and Pingota must be able to reach connected routers over TCP **87
 onboarding script configures the corresponding tunnel address and allows the API only from
 TunGuard's `.1` address.
 
+### Email (SMTP)
+
+Pingota sends transactional mail for:
+
+| Event | To |
+| --- | --- |
+| ISP self-service signup | confirmation link to the operator (click to activate) |
+| New ISP signup | notice to `OPERATOR_ALERT_EMAIL` (platform inbox) |
+| Router goes offline | the ISP's alert email plus its owner logins |
+| Hosting plan paid | payment receipt to the ISP |
+| Security lockout | ntfy only (push) |
+
+Signup is fully self-service: there is **no moderator step**. The tenant, its
+portal and its 24-hour trial are created when the form is submitted, and the
+login starts working when the operator opens the emailed confirmation link
+(valid 48 hours). Unconfirmed logins cannot sign in; they can request a fresh
+link from the sign-in page. **Email is therefore required** for self-service
+signup — with `EMAIL_HOST` unset, confirmation links only print to the log.
+
+Set these variables in the Dokploy environment (or `.env`):
+
+```dotenv
+EMAIL_HOST=smtp.yourprovider.example
+EMAIL_PORT=587
+EMAIL_HOST_USER=no-reply@yourdomain.example
+EMAIL_HOST_PASSWORD=<smtp password or app password>
+EMAIL_USE_TLS=true
+DEFAULT_FROM_EMAIL=Pingota <no-reply@pingota.co.ke>
+OPERATOR_ALERT_EMAIL=you@yourdomain.example
+```
+
+Tips:
+
+- **Verify the sender domain** (SPF and DKIM) with your mail provider, or Gmail and Outlook will
+  bin the mail. The `DEFAULT_FROM_EMAIL` domain must be the one you verified.
+- **Use an off-network alert address.** Each ISP can set an *Alert email* in **Settings → Network
+  details** (for example a Gmail address). If the alert email lives in the ISP's own mail server on
+  the router that went down, the outage silences its own alert. When the field is blank Pingota
+  emails the *owner* logins of the ISP instead.
+- **Startup notice is one per outage.** A router is only reported after two consecutive failed
+  health checks, and only when it *was* online, so a single blip never sends mail. Recovery is
+  reflected in the panel, not emailed.
+- **Leave `EMAIL_HOST` blank** to print messages to the container log (development only). Mail runs
+  in a small background thread pool and can never block a request or the scheduler; failures are
+  logged, never raised.
+
 ---
 
 ## 4. Add a router
@@ -212,9 +258,10 @@ The `ADMIN_*` account is the **platform owner**: it has no network attached, so 
 by design and `/django-admin/` shows signup requests.
 
 **Self-service** — an ISP fills `/signup/` with a network name, email, phone, and password. The
-account is created immediately: the ISP, its owner login, a 24-hour trial, and the portal at
-`/portal/<slug>/`. The platform owner gets an alert and sees the new tenant in
-`/django-admin/tenants/isp/`.
+account is created immediately: the ISP, its owner login, the portal at `/portal/<slug>/`, and a
+confirmation email. The 24-hour trial clock starts when the operator opens the confirmation link.
+The platform owner gets an alert and sees the new tenant in `/django-admin/tenants/isp/` — nothing
+needs approving.
 
 **Pending request** — a request that was left unapproved (for example, created before self-service
 signup was enabled) can still be approved from `/django-admin/accounts/signuprequest/`. That creates

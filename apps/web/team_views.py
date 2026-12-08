@@ -83,6 +83,11 @@ def invite(request):
     try:
         created = User.objects.create_user(username=email, email=email, password=password)
         Membership.objects.create(user=created, isp=isp, role=role)
+        # An owner created this login inside the panel, so the address is
+        # vouched for by the network; no email round-trip before first sign-in.
+        from apps.accounts import verification
+
+        verification.mark_verified(created)
     except IntegrityError:
         # MongoDB standalone has no real transaction, so undo the half we made.
         if created is not None:

@@ -1,13 +1,15 @@
-"""Push alerts via ntfy (https://ntfy.sh or self-hosted).
+"""Alerts for platform and ISP events.
 
-Sends background HTTP notifications for platform events:
-- ISP signup requests
-- Hosting plan purchases / renewals
-- Router outages (transition from online to offline)
-- Critical security lockouts (brute-force defense)
+Two channels, same fail-safe shape:
+
+* **ntfy** push to the platform topic (:func:`send_alert`): signups, plan
+  payments, router outages and security lockouts. Shared by every tenant.
+* **email** (:mod:`core.mailer`): a welcome / confirmation to the operator who
+  signs up, a new-signup notice to the platform inbox, a hosting receipt, a
+  router outage notice to the ISP's own alert address, and lockout notices.
 
 All calls are non-blocking and fail-safe: failures are logged and never
-disrupt request processing or the scheduler loop.
+unpack request processing or the scheduler loop.
 """
 from __future__ import annotations
 
@@ -69,6 +71,15 @@ def notify_signup(signup, isp=None) -> None:
     else:
         path = f"/django-admin/accounts/signuprequest/{signup.pk}/change/"
     admin_url = f"{base_url}{path}" if base_url else ""
+    _email_safely(
+        "notify_signup_email",
+        business_name=signup.business_name,
+        contact_name=signup.contact_name,
+        email=signup.email,
+        phone=signup.phone,
+        county=signup.county,
+        routers=signup.routers,
+    )
     send_alert(
         title="New ISP Signed Up",
         message=(
@@ -85,6 +96,7 @@ def notify_signup(signup, isp=None) -> None:
 
 def notify_plan_payment(payment) -> None:
     """Alert when an ISP pays for a hosting plan."""
+    _email_safely("plan_payment_email", payment)
     send_alert(
         title="Hosting Plan Payment Received",
         message=(
@@ -97,13 +109,28 @@ def notify_plan_payment(payment) -> None:
 
 
 def notify_router_down(router, reason: str = "") -> None:
-    """Alert when a previously online router goes offline."""
+    """Alert when a previously online router goes offline.
+
+    Email goes to the ISP itself (alert address plus every owner login); the
+    ntfy push goes to the platform topic, shared by every tenant.
+    """
+    _email_safely("router_down_email", router, reason)
     send_alert(
         title="Router Offline Alert",
         message=f"Router '{router.name}' ({router.isp.name}) is unreachable: {reason}",
         priority="urgent",
         tags=["warning", "satellite"],
     )
+
+
+def _email_safely(function: str, *args, **kwargs) -> None:
+    """Run a mailer helper; mail is never allowed to break the caller."""
+    try:
+        from core import mailer
+
+        getattr(mailer, function)(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("email %s failed: %s", function, exc)
 
 
 def notify_security_lockout(kind: str, ip: str, count: int) -> None:

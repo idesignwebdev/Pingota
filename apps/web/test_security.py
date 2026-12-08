@@ -22,7 +22,15 @@ FORWARDED_B = "9.9.9.9"
 def operator_for(isp: Isp, username: str = "ops", password: str = "operator-pass-123"):
     user = get_user_model().objects.create_user(username=username, password=password)
     Membership.objects.create(user=user, isp=isp, role="owner")
+    _confirm(user)
     return user
+
+
+def _confirm(user):
+    """Tests drive panel behaviour, not the signup mail round-trip."""
+    from apps.accounts import verification
+
+    verification.mark_verified(user)
 
 
 class ClientIpTests(SimpleTestCase):
@@ -121,7 +129,9 @@ class SignupRateLimitTests(TestCase):
                     "routers": 1,
                 },
             )
-            self.assertEqual(response.status_code, 302)
+            # A successful signup renders the "check your email" page.
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "Check your email")
 
         response = self.client.post(
             "/signup/",

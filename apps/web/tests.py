@@ -29,6 +29,10 @@ def operator_for(
 ):
     user = get_user_model().objects.create_user(username=username, password=password)
     Membership.objects.create(user=user, isp=isp, role=role)
+    # These tests exercise the panel, not the signup confirmation round-trip.
+    from apps.accounts import verification
+
+    verification.mark_verified(user)
     return user
 
 
@@ -431,27 +435,50 @@ class SelfServiceSignupTests(TestCase):
         self.assertContains(response, 'name="password1"')
         self.assertContains(response, 'name="password2"')
 
-    def test_signup_creates_the_account_and_signs_in(self):
+    def test_signup_creates_the_account_and_asks_for_confirmation(self):
         response = self.client.post("/signup/", self.payload())
 
-        self.assertRedirects(response, "/admin/network/", fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Check your email")
         isp = Isp.objects.get(name="Kondele Fibre")
         self.assertEqual(isp.plan, "trial")
         self.assertIsNotNone(isp.trial_ends_at)
-        self.assertGreater(isp.trial_ends_at, timezone.now())
 
         user = get_user_model().objects.get(username="amina@example.com")
         self.assertTrue(user.check_password("V7!mQ2#pL8@x"))
         self.assertTrue(
             Membership.objects.filter(user=user, isp=isp, role="owner").exists()
         )
-        self.assertEqual(
-            self.client.session["_auth_user_id"], str(user.pk)
-        )
+        # No session before the link is opened.
+        self.assertNotIn("_auth_user_id", self.client.session)
         self.assertEqual(
             SignupRequest.objects.get(email="amina@example.com").status, "approved"
         )
-        self.assertEqual(self.client.get("/admin/network/").status_code, 200)
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        EMAIL_HOST="smtp.example.test",
+        PUBLIC_BASE_URL="https://pingota.test",
+    )
+    def test_signup_emails_a_confirmation_link_and_a_backup_alert_address(self):
+        from unittest import mock
+
+        from django.core import mail
+
+        from core import mailer
+
+        with mock.patch.object(mailer, "_spawn", lambda target, *args: target(*args)):
+            response = self.client.post(
+                "/signup/", self.payload(recovery_email="backup@gmail.com")
+            )
+
+        self.assertContains(response, "Check your email")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["amina@example.com"])
+        self.assertIn("Confirm your email", mail.outbox[0].subject)
+        self.assertIn("https://pingota.test/confirm/", mail.outbox[0].body)
+        isp = Isp.objects.get(name="Kondele Fibre")
+        self.assertEqual(isp.alert_email, "backup@gmail.com")
 
     def test_existing_email_is_rejected_without_creating_a_tenant(self):
         get_user_model().objects.create_user(

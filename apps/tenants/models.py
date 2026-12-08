@@ -46,6 +46,14 @@ class Isp(UUIDModel):
     brand_color = models.CharField(max_length=9, default="#1F6FEB")
     support_phone = models.CharField(max_length=24, blank=True)
     terms_url = models.URLField(blank=True)
+    alert_email = models.EmailField(
+        blank=True,
+        help_text=(
+            "Where router outage and payment notices go. Leave blank to use the "
+            "owner logins' email addresses. Set it to an address off your own "
+            "network so an outage does not silence the alert."
+        ),
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
 

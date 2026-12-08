@@ -46,3 +46,61 @@ class SignupRequest(UUIDModel):
 
     def __str__(self):
         return f"{self.business_name} ({self.email})"
+
+
+class EmailConfirmed(UUIDModel):
+    """A login that proved it owns its sign-in email.
+
+    The *presence* of this row is the confirmation; there is no boolean to keep
+    in sync. Users without a row can sign in to ask for a new link but cannot
+    start a normal session, which is what stops a typo or a stolen address from
+    reaching a panel.
+
+    A separate ledger, not a column on ``auth.User``: the project owns only the
+    accounts tables on MongoDB, and inserting one row is a far smaller change
+    than altering Django's swapped user model.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="email_confirmed",
+    )
+    email = models.EmailField()
+    confirmed_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"confirmed {self.email}"
+
+
+class EmailVerification(UUIDModel):
+    """A single-use, time-limited confirmation link.
+
+    The account and its 24-hour trial exist as soon as the signup form is
+    accepted; opening this link is what turns the login on. That way a typo, a
+    mistyped domain or someone else's address can never reach a panel, and no
+    platform moderator has to approve anything.
+
+    Only a SHA-256 of the token is stored: a database leak must not hand an
+    attacker working confirmation links. A resend issues a fresh row and closes
+    the previous one.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="email_verifications",
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"verify {self.user_id} ({'used' if self.used_at else 'open'})"
+
+    @property
+    def is_expired(self) -> bool:
+        from django.utils import timezone
+
+        return self.expires_at <= timezone.now()

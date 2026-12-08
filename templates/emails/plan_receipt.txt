@@ -1,0 +1,8 @@
+Payment received
+
+{{ isp_name }} paid {{ amount }} for the {{ plan_name }} plan via {{ provider }}.
+
+  Reference:  {{ reference }}{% if period_end %}
+  Paid until: {{ period_end }}{% endif %}
+
+Thank you. Your network stays online for the period above.

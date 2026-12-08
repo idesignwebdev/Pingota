@@ -1,0 +1,33 @@
+{% extends "marketing/base_marketing.html" %}
+{% block title %}Check your email - Pingota{% endblock %}
+{% block description %}Confirm your Pingota email to open your panel and start the 24-hour trial.{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap" style="max-width:620px">
+    <div class="card stack-16" style="text-align:center; padding:40px 32px">
+      <h1 style="margin:0">Check your email</h1>
+      <p class="lede" style="margin:0">
+        {% if isp %}<strong>{{ isp.name }}</strong> is created.{% endif %}
+        Open the confirmation link we sent to <strong>{{ email }}</strong> to sign in
+        and start your 24-hour trial.
+      </p>
+
+      <p class="small" style="margin:0">
+        The link works for 48 hours. Nothing is charged until you choose a plan.
+      </p>
+
+      <form method="post" action="{% url 'signup_resend' %}" class="stack-16" style="max-width:360px; margin:0 auto" data-busy="Sending">
+        {% csrf_token %}
+        <input type="hidden" name="email" value="{{ email }}">
+        <button class="btn btn--secondary btn--block" type="submit">Resend confirmation link</button>
+      </form>
+
+      <p class="small" style="margin:0">
+        Wrong address? <a href="{% url 'signup' %}">Sign up again</a> with a different email.
+        Already confirmed? <a href="{% url 'login' %}">Sign in</a>.
+      </p>
+    </div>
+  </div>
+</section>
+{% endblock %}

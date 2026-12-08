@@ -118,5 +118,10 @@ def approve_signup(signup) -> tuple[Isp, bool, str]:
         signup.email = email
         signup.status = "approved"
         signup.save(update_fields=["email", "status"])
+        # A platform operator approved this request by hand, so the address is
+        # already vetted; do not also send the operator to a confirm page.
+        from apps.accounts import verification
+
+        verification.mark_verified(user)
 
     return isp, created, password

@@ -31,5 +31,13 @@ class CaseInsensitiveEmailOrUsernameBackend(ModelBackend):
             return None
 
         if user.check_password(password) and self.user_can_authenticate(user):
+            # An ISP operator whose address was never confirmed cannot start a
+            # session. LoginView turns this attribute into a "check your email"
+            # message that links to the resend page.
+            from apps.accounts.verification import is_verified
+
+            if not is_verified(user):
+                user.email_unconfirmed = True
+                return None
             return user
         return None

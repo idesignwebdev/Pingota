@@ -35,6 +35,13 @@ class SignupForm(forms.Form):
             attrs={"placeholder": "ops@yourisp.co.ke", "autocomplete": "email"}
         ),
     )
+    recovery_email = forms.EmailField(
+        max_length=254,
+        required=False,
+        label="Backup email (optional)",
+        help_text="Your sign-in email is also where router outage alerts go. If that address lives on the network you serve, give us another one so alerts still reach you during an outage.",
+        widget=forms.EmailInput(attrs={"placeholder": "you@gmail.com", "autocomplete": "email"}),
+    )
     phone = forms.CharField(
         max_length=24,
         label="Phone",

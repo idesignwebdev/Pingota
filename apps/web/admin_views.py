@@ -548,7 +548,8 @@ def settings_view(request):
             isp.name = (request.POST.get("name") or isp.name)[:120]
             isp.support_phone = (request.POST.get("support_phone") or "")[:24]
             isp.currency = (request.POST.get("currency") or isp.currency)[:8]
-            isp.save(update_fields=["name", "support_phone", "currency"])
+            isp.alert_email = (request.POST.get("alert_email") or "").strip().lower()[:254]
+            isp.save(update_fields=["name", "support_phone", "currency", "alert_email"])
             log_staff_action(isp, request.user, "Updated brand settings")
             messages.success(request, "Saved")
         elif section == "paystack":

@@ -314,6 +314,27 @@ NTFY_SERVER = env("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
 NTFY_TOPIC = env("NTFY_TOPIC", "")
 NTFY_TOKEN = env("NTFY_TOKEN", "")
 
+# --- Email (SMTP) -----------------------------------------------------------
+# Transactional email: operator welcome/confirmation, hosting receipts, router
+# outage notices and security lockouts. Unset EMAIL_HOST leaves Django's
+# console backend, so a laptop install prints mail to the log instead of failing.
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend" if env("EMAIL_HOST") else "django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = env("EMAIL_HOST", "")
+EMAIL_PORT = int(env("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+EMAIL_TIMEOUT = int(env("EMAIL_TIMEOUT", "10"))
+# Verified sender domain for transactional mail.
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "Pingota <no-reply@pingota.co.ke>")
+# Where signups, plan payments and security lockouts are reported.
+# Falls back to ADMIN_EMAIL, then the first EMAIL_OPERATOR_ALERTS address.
+OPERATOR_ALERT_EMAIL = env("OPERATOR_ALERT_EMAIL", "")
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

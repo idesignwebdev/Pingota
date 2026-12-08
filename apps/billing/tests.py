@@ -15,6 +15,20 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+
+def log_in(client, username: str, password: str) -> bool:
+    """Sign a test operator in after marking the email confirmed.
+
+    The real backend refuses an unconfirmed login; these billing tests are about
+    payment paths, so confirmation is given up front instead of driving the
+    signup mail round-trip.
+    """
+    from apps.accounts import verification
+
+    user = get_user_model().objects.get(username=username)
+    verification.mark_verified(user)
+    return client.login(username=username, password=password)
+
 from apps.accounts.models import Membership
 from apps.billing import paystack
 from apps.billing.models import Payment, PlanPayment, WebhookEvent
@@ -360,7 +374,7 @@ class AutoReconciliationAndSupportTests(TestCase):
         self.assertContains(resp, "could not find", status_code=404)
 
     def test_isp_can_search_by_receipt_reference_and_support_code(self):
-        self.client.login(username="op", password="password123")
+        log_in(self.client, username="op", password="password123")
         payment = Payment.objects.create(
             isp=self.isp,
             package=self.package,
@@ -683,7 +697,7 @@ class TenantIsolationTests(TestCase):
         Membership.objects.create(user=get_user_model().objects.create_user("ops", password="x"), isp=mine)
 
         package = Package.objects.create(isp=other, name="Theirs", price=Decimal("99"), duration_minutes=60)
-        self.client.login(username="ops", password="x")
+        log_in(self.client, username="ops", password="x")
 
         resp = self.client.get("/admin/packages/")
         self.assertEqual(resp.status_code, 200)
@@ -761,7 +775,7 @@ class SecretExposureTests(TestCase):
         self.assertEqual(cfg.get_consumer_key(), "KEYVALUE123")
 
     def test_settings_page_never_echoes_a_secret(self):
-        self.client.login(username="ops", password="x")
+        log_in(self.client, username="ops", password="x")
         body = self.client.get("/admin/settings/").content.decode()
         for secret in (
             "sk_live_SUPERSECRET",
@@ -774,7 +788,7 @@ class SecretExposureTests(TestCase):
             self.assertNotIn(secret, body, f"{secret} leaked into the settings page")
 
     def test_revenue_page_never_echoes_ciphertext(self):
-        self.client.login(username="ops", password="x")
+        log_in(self.client, username="ops", password="x")
         body = self.client.get("/admin/revenue/").content.decode()
         self.assertNotIn("gAAAAA", body)  # Fernet prefix
         self.assertIn("174379", body)  # the till is shown, decrypted, for the operator
@@ -789,7 +803,7 @@ class SecretExposureTests(TestCase):
         intruder = get_user_model().objects.create_user("stranger", password="y")
         Membership.objects.create(user=intruder, isp=self.isp, role="owner")
 
-        self.client.login(username="stranger", password="y")
+        log_in(self.client, username="stranger", password="y")
         resp = self.client.post(
             "/admin/settings/",
             {"section": "router", "router_id": foreign_router.id, "router_name": "Hijacked"},

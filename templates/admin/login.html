@@ -15,7 +15,7 @@
     {% if form.errors %}
       <div class="alert alert--err" role="alert">
         <span class="alert__label">Sign in failed</span>
-        The email, username or password does not match an operator account. Try again, or ask the platform owner to reset it.
+        The email, username or password does not match an operator account. If you just signed up, open the confirmation link we emailed you — or use <strong>“Resend the link”</strong> below.
       </div>
     {% endif %}
 
@@ -33,6 +33,18 @@
       <input type="hidden" name="next" value="{{ next|default:'' }}">
       <button class="btn btn--primary btn--block" type="submit">Sign in</button>
     </form>
+
+    <details>
+      <summary class="small" style="cursor:pointer">Not confirmed yet? Resend the link</summary>
+      <form method="post" action="{% url 'signup_resend' %}" class="stack-16" style="margin-top:12px" data-busy="Sending">
+        {% csrf_token %}
+        <div>
+          <label for="resend_email">Email you signed up with</label>
+          <input id="resend_email" name="email" type="email" autocomplete="email" required>
+        </div>
+        <button class="btn btn--secondary btn--block" type="submit">Send confirmation link</button>
+      </form>
+    </details>
   </div>
 
   <p class="small" style="text-align:center; margin-top:16px">

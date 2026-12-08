@@ -18,6 +18,11 @@ urlpatterns = [
     path("pricing/", marketing_views.pricing, name="pricing"),
     path("docs/", TemplateView.as_view(template_name="marketing/docs.html"), name="docs"),
     path("signup/", signup_views.signup, name="signup"),
+    path("signup/resend/", signup_views.resend, name="signup_resend"),
+    # The link in the confirmation email. Short and top-level so a phone mail
+    # client does not wrap it onto a second line. The user id is ``str``, not
+    # ``uuid``: MongoDB gives Django's User an ObjectId primary key.
+    path("confirm/<str:user_id>/<str:token>/", signup_views.confirm, name="signup_confirm"),
     path(
         "signup/done/",
         RedirectView.as_view(pattern_name="signup", permanent=False),

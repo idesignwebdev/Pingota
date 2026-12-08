@@ -7,12 +7,12 @@
   <div class="wrap signup-layout">
     <div class="signup-intro">
       <h1>Create your panel</h1>
-      <p class="lede">Set up your network and sign in now. The 24-hour trial starts as soon as the account is created.</p>
+      <p class="lede">Set up your network now. No card, no waiting for approval — confirm your email and your 24-hour trial starts.</p>
 
       <ol class="steps steps--compact" style="margin-top:8px">
         <li class="step">
           <span class="step__num">01</span>
-          <div><h3>Create your login</h3><p>Choose the email and password you will use for the panel.</p></div>
+          <div><h3>Create your login</h3><p>Choose the email and password you will use for the panel, then confirm the email we send.</p></div>
         </li>
         <li class="step">
           <span class="step__num">02</span>
@@ -88,6 +88,13 @@
       </div>
 
       <div class="field">
+        <label for="{{ form.recovery_email.id_for_label }}">{{ form.recovery_email.label }}</label>
+        {{ form.recovery_email }}
+        <p class="help" id="{{ form.recovery_email.auto_id }}_helptext">{{ form.recovery_email.help_text }}</p>
+        {{ form.recovery_email.errors }}
+      </div>
+
+      <div class="field">
         <label for="{{ form.routers.id_for_label }}">Routers at the start</label>
         {{ form.routers }}
         {{ form.routers.errors }}
@@ -100,7 +107,7 @@
       </div>
 
       <button class="btn btn--primary btn--block" type="submit">Create panel</button>
-      <p class="help" style="margin:0">No card is needed. The 24-hour trial starts now.</p>
+      <p class="help" style="margin:0">No card is needed. We email a confirmation link — open it and your 24-hour trial starts.</p>
     </form>
   </div>
 </section>

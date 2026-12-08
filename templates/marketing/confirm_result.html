@@ -1,0 +1,28 @@
+{% extends "marketing/base_marketing.html" %}
+{% block title %}{% if ok %}Check your email{% else %}Confirmation link{% endif %} - Pingota{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap" style="max-width:620px">
+    <div class="card stack-16" style="text-align:center; padding:40px 32px">
+      {% if ok %}
+        <h1 style="margin:0">Link sent</h1>
+        <p class="lede" style="margin:0">{{ message }}</p>
+      {% else %}
+        <h1 style="margin:0">This link cannot be used</h1>
+        <p class="lede" style="margin:0">{{ message }}</p>
+      {% endif %}
+
+      {% if email %}
+        <form method="post" action="{% url 'signup_resend' %}" class="stack-16" style="max-width:360px; margin:0 auto" data-busy="Sending">
+          {% csrf_token %}
+          <input type="hidden" name="email" value="{{ email }}">
+          <button class="btn btn--secondary btn--block" type="submit">Send a new link</button>
+        </form>
+      {% endif %}
+
+      <p class="small" style="margin:0"><a href="{% url 'login' %}">Back to sign in</a></p>
+    </div>
+  </div>
+</section>
+{% endblock %}
