@@ -303,7 +303,29 @@ def add_hotspot_user(router, mac: str, profile: str, minutes: int, comment: str 
                 log.info("ip-binding for %s already exists; continuing", mac)
             else:
                 raise
+        _login_hotspot_host(api, mac, username, mac.replace(":", ""))
     return RouterResult(ok=True, message=f"Access enabled for {mac}", data=[{"username": username}])
+
+
+def _login_hotspot_host(api: RouterOSClient, mac: str, username: str, password: str) -> None:
+    """Authenticate an already-connected hotspot host directly via RouterOS API."""
+    try:
+        active = api.command("/ip/hotspot/active/print", **{"?mac-address": mac})
+        if any(row.get("user") == username for row in active):
+            return
+        hosts = api.command("/ip/hotspot/host/print", **{"?mac-address": mac})
+        host_ip = next((row.get("address", "") for row in hosts if row.get("address")), "")
+        if not host_ip:
+            return
+        api.command(
+            "/ip/hotspot/active/login",
+            user=username,
+            password=password,
+            ip=host_ip,
+            mac_address=mac,
+        )
+    except (RouterError, ValueError) as exc:
+        log.info("hotspot active login skipped for %s: %s", mac, exc)
 
 
 def remove_access(router, mac: str) -> RouterResult:

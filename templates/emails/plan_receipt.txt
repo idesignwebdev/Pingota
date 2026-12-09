@@ -4,5 +4,3 @@ Payment received
 
   Reference:  {{ reference }}{% if period_end %}
   Paid until: {{ period_end }}{% endif %}
-
-Thank you. Your network stays online for the period above.

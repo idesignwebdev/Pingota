@@ -4,9 +4,6 @@ Confirm your email to open your Pingota panel for {{ business_name }}:
 
   {{ confirm_url }}
 
-Open that link and you are signed in. Your 24-hour trial starts then.
-
-The link works for {{ hours }} hours. If you did not create this account, you
-can ignore this message: nothing works until the link is opened.
+Expires in {{ hours }} hours. Your 24-hour trial starts when you confirm.
 
 — Pingota

@@ -12,7 +12,7 @@ import re
 import secrets
 from decimal import Decimal
 from functools import wraps
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -488,6 +488,32 @@ def redeem_voucher(request, isp):
     )
 
 
+@portal_access_json
+@require_GET
+def voucher_state(request, isp, grant_id):
+    grant = get_object_or_404(AccessGrant.objects.select_related("customer", "package"), pk=grant_id, isp=isp)
+    mac = request.session.get("portal_mac", "")
+    if mac and grant.customer.mac_address != mac and not grant.devices.filter(mac_address=mac).exists():
+        raise Http404
+    is_live = (
+        grant.state == "active"
+        and grant.seconds_left > 0
+        and grant.revoked_reason not in {"waiting for router", "voucher claim pending"}
+    )
+    return JsonResponse(
+        {
+            "payment": None,
+            "grant": {
+                "state": grant.state if is_live else "pending",
+                "expires_at": grant.expires_at.isoformat(),
+                "seconds_left": grant.seconds_left,
+                "package": grant.package.name,
+            },
+            "connect_url": _hotspot_login_url(request, grant) if is_live else "",
+        }
+    )
+
+
 @portal_access
 @require_POST
 def reconcile(request, isp):
@@ -774,11 +800,11 @@ def _hotspot_login_url(request, grant) -> str:
 
 @require_GET
 def hotspot_connect(request, isp_slug, token: str):
-    """POST the newly active device's credentials to the router login form.
+    """Redirect the newly active device to the router's HTTP login endpoint.
 
-    RouterOS hotspot login is a form POST. Redirecting to its login URL with
-    credentials in a query string leaves some RouterOS/browser combinations
-    on the captive page, which looks like the pass needs Wi-Fi toggled.
+    A top-level 302 redirect avoids mixed-content blocking that occurs when an
+    HTTPS bridge page tries to POST a form to an HTTP router IP in Android's
+    CaptivePortalLogin WebView.
     """
     isp = get_object_or_404(Isp, slug=isp_slug)
     try:
@@ -817,17 +843,9 @@ def hotspot_connect(request, isp_slug, token: str):
         destination = f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/status/{status_ref}/?connected=1"
     else:
         destination = f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/?connected=1"
-    response = render(
-        request,
-        "portal/hotspot_connect.html",
-        {
-            "isp": isp,
-            "login_url": link,
-            "username": username,
-            "password": password,
-            "destination": destination,
-        },
-    )
+    sep = "&" if "?" in link else "?"
+    target = f"{link}{sep}{urlencode({'username': username, 'password': password, 'dst': destination})}"
+    response = redirect(target)
     response["Cache-Control"] = "no-store"
     response["Referrer-Policy"] = "no-referrer"
     return response

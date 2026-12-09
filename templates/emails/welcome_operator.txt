@@ -10,8 +10,6 @@ What to do next:
   2. Add your MikroTik router and paste the install command into its terminal.
   3. Create packages and vouchers, then share your capture page with guests.
 
-Router outage and payment notices will be emailed to this address. If this
-address sits on the network you serve, add a backup email in Settings → Network
-details so an outage does not silence the alert.
+Add a backup alert email in Settings → Network details so router alerts still reach you during an outage.
 
 — Pingota

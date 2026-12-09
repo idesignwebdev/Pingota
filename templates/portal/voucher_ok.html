@@ -1,4 +1,5 @@
 {% extends "portal/base_portal.html" %}
+{% load static %}
 {% block title %}Voucher accepted - {{ isp.name }}{% endblock %}
 
 {% block portal %}
@@ -15,14 +16,23 @@
 </div>
 
 {% if grant.revoked_reason == "waiting for router" %}
-  <div class="alert alert--warn" role="status">
-    <span class="alert__label">Still activating</span>
-    The code is spent and your pass is saved, but the router has not confirmed it yet. Open a website in a minute. If it still fails,
-    {% if isp.support_phone %}call <a href="tel:{{ isp.support_phone }}">{{ isp.support_phone }}</a> and give the code above.{% else %}show the code above to the operator.{% endif %}
+  <div id="status-root" data-state-url="/portal/{{ isp.slug }}/voucher/state/{{ grant.id }}/">
+    <div class="alert alert--warn" role="status">
+      <span class="alert__label" id="state-label">Still activating</span>
+      Pass saved, waiting for router confirmation.
+      {% if isp.support_phone %}If it still fails, call <a href="tel:{{ isp.support_phone }}">{{ isp.support_phone }}</a> and give the code above.{% else %}If it still fails, show the code above to the operator.{% endif %}
+    </div>
+    <p class="status-note" data-poll-note aria-live="polite" style="margin-top:12px">Checking automatically.</p>
+    <a class="btn btn--secondary btn--block" style="margin-top:16px" href="/portal/{{ isp.slug }}/">Check again</a>
   </div>
-  <a class="btn btn--secondary btn--block" style="margin-top:16px" href="/portal/{{ isp.slug }}/">Check again</a>
 {% else %}
-  <p class="status-note">Your pass is active. Close this page and enjoy.</p>
+  <p class="status-note">Your pass is active.</p>
   <a class="btn btn--secondary btn--block" style="margin-top:20px" href="/portal/{{ isp.slug }}/">Connect this device</a>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if grant.revoked_reason == "waiting for router" %}
+<script src="{% static 'js/portal.js' %}" defer></script>
 {% endif %}
 {% endblock %}

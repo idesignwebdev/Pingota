@@ -23,11 +23,6 @@ Sleek 2-column package grid + voucher/reconnect pill forms on the native Pingota
           {% if not mac %}disabled aria-disabled="true"{% endif %}>Login with Voucher</button>
 </form>
 
-<div class="portal-hint" style="margin-bottom:16px">
-  <span style="color:var(--orange); font-weight:700" aria-hidden="true">&#9432;</span>
-  <span>Enter a voucher code above or pick a package below to pay via M-Pesa.</span>
-</div>
-
 {% with first=packages_qs|first %}
 <form method="post" action="{% url 'portal:checkout' isp.slug first.id %}" id="pass-form"
       class="stack-16" data-busy="Starting payment" data-enable-when-valid
@@ -63,7 +58,7 @@ Sleek 2-column package grid + voucher/reconnect pill forms on the native Pingota
     <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required
            value="{{ known_customer.phone|default:'' }}"
            placeholder="0712 345 678" aria-describedby="phone-help">
-    <p class="help" id="phone-help">Used for the M-Pesa prompt and your receipt.</p>
+    <p class="help" id="phone-help">For the M-Pesa prompt.</p>
   </div>
 
   <details class="event-detail">

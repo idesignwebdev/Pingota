@@ -8,9 +8,6 @@ Guests on this router are probably unable to buy or renew access. Check the
 router's power, internet uplink and tunnel, then confirm the status here:
 
   {{ router_url }}
-
-Pingota emails this notice only when a router that was online goes offline.
-You will not get a repeat every minute.
 {% if support_phone %}
 
 Support: {{ support_phone }}{% endif %}

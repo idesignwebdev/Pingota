@@ -35,7 +35,7 @@
     if (attempts < maxAttempts) {
       timer = window.setTimeout(tick, 1000);
     } else {
-      showRetry("Still waiting. Check again, or ask the operator for help.");
+      showRetry("Still waiting. Check again or ask the operator.");
     }
   }
 
@@ -46,7 +46,7 @@
     }
     attempts += 1;
     if (retry) retry.hidden = true;
-    if (note) note.textContent = "Checking the payment...";
+    if (note) note.textContent = "Checking...";
 
     fetch(url, { headers: { "Accept": "application/json" }, cache: "no-store" })
       .then(function (response) {
@@ -60,22 +60,22 @@
 
         if (state.grant && state.grant.state === "active" && state.grant.seconds_left > 0) {
           if (state.connect_url) {
-            if (note) note.textContent = "Pass active. Signing this device in.";
+            if (note) note.textContent = "Pass active. Connecting...";
             window.location.href = state.connect_url;
             return;
           }
-          if (note) note.textContent = "Access is active. Reloading this page.";
+          if (note) note.textContent = "Access active. Reloading...";
           window.location.reload();
           return;
         }
 
         if (state.payment && state.payment.status === "failed") {
-          if (note) note.textContent = "The payment did not complete. Reloading this page.";
+          if (note) note.textContent = "Payment did not complete. Reloading...";
           window.location.reload();
           return;
         }
 
-        if (note) note.textContent = "Waiting for the router to confirm your pass.";
+        if (note) note.textContent = "Waiting for router confirmation.";
         schedule();
       })
       .catch(function () {
@@ -83,7 +83,7 @@
           if (note) note.textContent = "Connection interrupted. Retrying automatically.";
           schedule();
         } else {
-          showRetry("We could not check the status. Your payment is not lost. Check again, or ask the operator for help.");
+          showRetry("Could not check status. Your payment is safe; check again or ask the operator.");
         }
       });
   }

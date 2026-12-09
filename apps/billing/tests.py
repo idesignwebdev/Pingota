@@ -191,7 +191,7 @@ class HotspotHandoffTests(TestCase):
 
         self.assertIn("/portal/demo-hotspot/connect/", state["connect_url"])
 
-    def test_connection_bridge_posts_credentials_to_router(self):
+    def test_connection_bridge_redirects_credentials_to_router(self):
         AccessGrant.objects.create(
             isp=self.isp,
             customer=self.customer,
@@ -208,13 +208,11 @@ class HotspotHandoffTests(TestCase):
         path = handoff["Location"].split("/portal/demo-hotspot", 1)[1]
         response = self.client.get(f"/portal/demo-hotspot{path}")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'action="http://192.168.88.1/login"')
-        self.assertContains(response, 'name="username" value="pg-a45e601c920b"')
-        self.assertContains(response, 'name="password" value="A45E601C920B"')
-        self.assertContains(response, 'name="dst" value="http://example.com/news"')
-        self.assertContains(response, 'id="router-login" method="post"')
-        self.assertContains(response, 'router-login").submit()')
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("username=pg-a45e601c920b", response["Location"])
+        self.assertIn("password=A45E601C920B", response["Location"])
+        self.assertIn("dst=http%3A%2F%2Fexample.com%2Fnews", response["Location"])
         self.assertEqual(response["Cache-Control"], "no-store")
 
     def test_connection_bridge_rejects_public_router_login_hosts(self):
@@ -244,8 +242,9 @@ class HotspotHandoffTests(TestCase):
         path = handoff["Location"].split("/portal/demo-hotspot", 1)[1]
         response = self.client.get(f"/portal/demo-hotspot{path}")
 
-        self.assertContains(response, 'action="http://192.168.88.1/login"')
-        self.assertNotContains(response, "attacker.example")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertNotIn("attacker.example", response["Location"])
 
     def test_reopening_the_portal_with_a_pass_signs_the_device_in(self):
         AccessGrant.objects.create(
@@ -474,6 +473,56 @@ class AutoReconciliationAndSupportTests(TestCase):
         self.assertIn("/portal/demo-hotspot/connect/", resp["Location"])
         voucher.refresh_from_db()
         self.assertEqual(voucher.state, "redeemed")
+
+    def test_voucher_waiting_for_router_renders_poller_and_state_endpoint(self):
+        from apps.network.models import Voucher
+        from apps.network import mikrotik
+
+        voucher = Voucher.objects.create(
+            isp=self.isp, package=self.package, code="WAIT-ROUT"
+        )
+        with mock.patch("apps.network.mikrotik.add_hotspot_user", side_effect=mikrotik.RouterUnreachable("timeout")):
+            resp = self.client.post(
+                "/portal/demo-hotspot/voucher/",
+                {"voucher": "WAIT-ROUT", "mac": "A4:5E:60:1C:92:0B"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="status-root"')
+        self.assertContains(resp, "/portal/demo-hotspot/voucher/state/")
+
+        voucher.refresh_from_db()
+        grant = voucher.grant
+        state_resp = self.client.get(f"/portal/demo-hotspot/voucher/state/{grant.id}/")
+        self.assertEqual(state_resp.status_code, 200)
+        self.assertEqual(state_resp.json()["grant"]["state"], "pending")
+        self.assertEqual(state_resp.json()["connect_url"], "")
+
+        grant.revoked_reason = ""
+        grant.save(update_fields=["revoked_reason"])
+        state_resp = self.client.get(f"/portal/demo-hotspot/voucher/state/{grant.id}/")
+        self.assertEqual(state_resp.json()["grant"]["state"], "active")
+        self.assertIn("/portal/demo-hotspot/connect/", state_resp.json()["connect_url"])
+
+    def test_add_hotspot_user_logs_in_connected_host(self):
+        from apps.network import mikrotik
+
+        with mock.patch("apps.network.mikrotik.RouterConnection") as mock_conn:
+            api = mock_conn.return_value.__enter__.return_value
+
+            def fake_command(cmd, **kwargs):
+                if cmd == "/ip/hotspot/host/print":
+                    return [{"address": "192.168.88.250", "mac-address": "A4:5E:60:1C:92:0B"}]
+                return []
+
+            api.command.side_effect = fake_command
+            mikrotik.add_hotspot_user(self.router, "A4:5E:60:1C:92:0B", "default", 60, "test")
+
+        login_calls = [c for c in api.command.call_args_list if c[0][0] == "/ip/hotspot/active/login"]
+        self.assertEqual(len(login_calls), 1)
+        self.assertEqual(login_calls[0][1]["user"], "pg-a45e601c920b")
+        self.assertEqual(login_calls[0][1]["password"], "A45E601C920B")
+        self.assertEqual(login_calls[0][1]["ip"], "192.168.88.250")
+        self.assertEqual(login_calls[0][1]["mac_address"], "A4:5E:60:1C:92:0B")
 
     def test_reconcile_unknown_code_gives_404(self):
         self.client.get("/portal/demo-hotspot/?mac=A4:5E:60:1C:92:0B")
@@ -867,8 +916,9 @@ class VoucherTests(TestCase):
         token = signing.dumps(str(grant.pk), salt="portal.hotspot-connect")
 
         response = self.client.get(f"/portal/net/connect/{token}/")
-        self.assertContains(response, "pg-7c2f804419ae")
-        self.assertContains(response, "7C2F804419AE")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("pg-7c2f804419ae", response["Location"])
+        self.assertIn("7C2F804419AE", response["Location"])
 
 
 class TenantIsolationTests(TestCase):
