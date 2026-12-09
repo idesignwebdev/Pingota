@@ -1132,15 +1132,54 @@ textarea[aria-invalid="true"] {
   font-size: 0.84rem;
 }
 
-/* Portal (sleek mobile-first card on native Pingota navy canvas). */
+/* Captive portal: warm charcoal canvas and paper sheet.
+   Scoped here so the operator panel and marketing site keep the navy brand. */
+.portal,
+.portal-page {
+  --portal-bg: #1C1917;
+  --portal-ink: #1C1917;
+  --portal-muted: #57534E;
+  --portal-sheet: #FFFFFF;
+  --portal-soft: #FAF7F2;
+  --portal-line: #E7DFD3;
+  --portal-tab-active: #38312D;
+  --portal-on-dark: #F5F0EA;
+  --portal-orange: #F28C28;
+  --portal-on-orange: #1C1917;
+  --portal-selected: #FFF1E0;
+  --portal-link: #9A4D08;
+}
+
 .portal {
+  /* Shared components read the brand aliases; remap them inside the portal. */
+  --navy: var(--portal-ink);
+  --cream: var(--portal-soft);
+  --line: var(--portal-line);
+  --navy-soft: var(--portal-line);
+  --orange: var(--portal-orange);
+  --ink: var(--portal-ink);
+  --ink-muted: var(--portal-muted);
+  --ink-faint: var(--portal-muted);
+  --control-line: var(--portal-line);
+  --on-dark: var(--portal-on-dark);
+  --on-dark-muted: rgba(245, 240, 234, 0.8);
+
   min-height: 100vh;
-  background: var(--navy);
-  color: var(--navy);
+  background: var(--portal-bg);
+  color: var(--portal-ink);
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 20px 14px 40px;
+}
+
+.portal-page .skip-link {
+  background: var(--portal-tab-active);
+  color: var(--portal-on-dark);
+}
+
+.portal-page .skip-link:focus-visible {
+  outline-color: var(--portal-on-dark);
 }
 
 .portal__tabs {
@@ -1158,7 +1197,7 @@ textarea[aria-invalid="true"] {
   gap: 6px;
   padding: 8px 16px;
   border-radius: var(--radius-pill);
-  color: rgba(251, 246, 236, 0.85);
+  color: var(--portal-on-dark);
   font-size: 0.88rem;
   font-weight: 500;
   text-decoration: none;
@@ -1168,21 +1207,26 @@ textarea[aria-invalid="true"] {
 }
 
 .portal__tab:hover {
-  color: var(--white);
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--portal-on-dark);
+  background: rgba(245, 240, 234, 0.08);
 }
 
 .portal__tab.is-active {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: var(--white);
+  background: var(--portal-tab-active);
+  border-color: var(--portal-tab-active);
+  color: var(--portal-on-dark);
   font-weight: 600;
+}
+
+.portal__tabs :focus-visible,
+.portal__help :focus-visible {
+  outline-color: var(--portal-on-dark);
 }
 
 .portal__phone {
   width: 100%;
   max-width: 420px;
-  background: var(--white);
+  background: var(--portal-sheet);
   border-radius: 26px;
   padding: 14px 18px 24px;
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.32);
@@ -1192,12 +1236,13 @@ textarea[aria-invalid="true"] {
   width: 44px;
   height: 4px;
   border-radius: var(--radius-pill);
-  background: var(--line);
+  background: var(--portal-line);
   margin: 0 auto 14px;
 }
 
 .portal__banner {
-  background: linear-gradient(135deg, var(--navy) 0%, #1e325c 100%);
+  background: var(--portal-soft);
+  border: 1px solid var(--portal-line);
   border-radius: 16px;
   padding: 10px 12px;
   display: flex;
@@ -1207,7 +1252,7 @@ textarea[aria-invalid="true"] {
 }
 
 .portal__brand-box {
-  background: var(--white);
+  background: transparent;
   border-radius: 12px;
   padding: 8px 12px;
   flex: 1;
@@ -1221,7 +1266,7 @@ textarea[aria-invalid="true"] {
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 0.95rem;
-  color: var(--navy);
+  color: var(--portal-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1230,7 +1275,7 @@ textarea[aria-invalid="true"] {
 .portal__brand-sub {
   display: block;
   font-size: 0.74rem;
-  color: var(--orange);
+  color: var(--portal-link);
   font-weight: 600;
   text-decoration: none;
   margin-top: 2px;
@@ -1256,13 +1301,13 @@ textarea[aria-invalid="true"] {
 
 .portal__help {
   margin-top: var(--space-4);
-  color: rgba(251, 246, 236, 0.78);
+  color: rgba(245, 240, 234, 0.8);
   font-size: 0.84rem;
   text-align: center;
 }
 
 .portal__help a {
-  color: var(--orange);
+  color: var(--portal-orange);
   text-decoration: underline;
 }
 
@@ -1270,10 +1315,15 @@ textarea[aria-invalid="true"] {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--portal-line);
   border-radius: var(--radius-pill);
   padding: 4px 14px;
-  background: var(--cream);
+  background: var(--portal-soft);
+}
+
+.portal-pill-input:focus-within {
+  outline: 3px solid var(--portal-ink);
+  outline-offset: 2px;
 }
 
 .portal-pill-input input {
@@ -1290,11 +1340,11 @@ textarea[aria-invalid="true"] {
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--portal-line);
   border-radius: 12px;
-  background: var(--cream);
+  background: var(--portal-soft);
   font-size: 0.84rem;
-  color: var(--ink-muted);
+  color: var(--portal-muted);
 }
 
 .pkg-grid {
@@ -1310,15 +1360,20 @@ textarea[aria-invalid="true"] {
   justify-content: space-between;
   padding: 14px 12px;
   border-radius: 14px;
-  border: 2px solid var(--line);
-  background: linear-gradient(155deg, var(--cream) 0%, #efe6d2 100%);
+  border: 2px solid var(--portal-line);
+  background: var(--portal-soft);
   cursor: pointer;
   transition: border-color 0.15s ease, transform 0.12s ease;
   min-height: 98px;
 }
 
 .pkg-tile:hover {
-  border-color: var(--navy);
+  border-color: var(--portal-ink);
+}
+
+.pkg-tile:has(input:focus-visible) {
+  outline: 3px solid var(--portal-ink);
+  outline-offset: 2px;
 }
 
 .pkg-tile input[type="radio"] {
@@ -1328,9 +1383,8 @@ textarea[aria-invalid="true"] {
 }
 
 .pkg-tile:has(input:checked) {
-  border-color: var(--orange);
-  background: linear-gradient(155deg, #fff8ee 0%, #fde8cc 100%);
-  box-shadow: 0 6px 18px rgba(242, 140, 40, 0.18);
+  border-color: var(--portal-orange);
+  background: var(--portal-selected);
 }
 
 .pkg-tile__top {
@@ -1399,7 +1453,7 @@ textarea[aria-invalid="true"] {
   color: var(--ink-muted);
 }
 
-.pass__row span:last-child {
+.pass__row span:last-child:not(.badge) {
   color: var(--navy);
   font-weight: 600;
   text-align: right;
@@ -1422,7 +1476,7 @@ textarea[aria-invalid="true"] {
 
 .pkg:has(input:checked) {
   border-color: var(--orange);
-  background: var(--cream);
+  background: var(--portal-selected);
 }
 
 .pkg:has(input:focus-visible) {

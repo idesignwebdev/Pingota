@@ -3,15 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1C1917">
 <meta http-equiv="refresh" content="0; url={{ portal_url }}">
 <title>{{ isp.name }}</title>
 <style>
-  body { margin: 0; background: #14213D; color: #14213D; font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
-  main { width: 100%; max-width: 380px; background: #FFFFFF; border-radius: 26px; padding: 24px 20px; text-align: center; box-shadow: 0 24px 56px rgba(0,0,0,0.32); }
-  .handle { width: 44px; height: 4px; background: #E5DCC8; border-radius: 999px; margin: 0 auto 18px; }
-  h1 { font-family: "Poppins", "Segoe UI", system-ui, sans-serif; font-size: 1.25rem; margin: 0 0 8px; color: #14213D; }
-  p { color: rgba(20, 33, 61, 0.76); line-height: 1.5; margin: 0 0 20px; font-size: 0.94rem; }
-  a { display: block; padding: 0.9rem 1.2rem; border-radius: 999px; background: #F28C28; color: #14213D; text-decoration: none; text-align: center; font-weight: 700; }
+  :root { --portal-bg: #1C1917; --portal-ink: #1C1917; --portal-muted: #57534E; --portal-sheet: #FFFFFF; --portal-line: #E7DFD3; --portal-orange: #F28C28; --portal-on-orange: #1C1917; }
+  body { margin: 0; background: var(--portal-bg); color: var(--portal-ink); font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  main { width: 100%; max-width: 380px; background: var(--portal-sheet); border-radius: 26px; padding: 24px 20px; text-align: center; box-shadow: 0 24px 56px rgba(0,0,0,0.32); }
+  .handle { width: 44px; height: 4px; background: var(--portal-line); border-radius: 999px; margin: 0 auto 18px; }
+  h1 { font-family: "Poppins", "Segoe UI", system-ui, sans-serif; font-size: 1.25rem; margin: 0 0 8px; color: var(--portal-ink); }
+  p { color: var(--portal-muted); line-height: 1.5; margin: 0 0 20px; font-size: 0.94rem; }
+  a { display: block; padding: 0.9rem 1.2rem; border-radius: 999px; background: var(--portal-orange); color: var(--portal-on-orange); text-decoration: none; text-align: center; font-weight: 700; }
 </style>
 </head>
 <body>
