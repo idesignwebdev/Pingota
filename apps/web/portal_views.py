@@ -140,7 +140,8 @@ def index(request, isp):
         request.session["hotspot_link_login_only"] = link_login_only
         request.session["hotspot_link_orig"] = _safe_hotspot_url((request.GET.get("link-orig") or "")[:300])
     live = _live_grant(isp, mac)
-    if live and link_login_only:
+    returning_from_router = request.GET.get("connected") == "1"
+    if live and request.session.get("hotspot_link_login_only") and not returning_from_router:
         # Coming back to the portal with a pass already paid for: finish the
         # router login instead of showing "you are online" on an offline device.
         connect = _hotspot_login_url(request, live)
@@ -446,8 +447,12 @@ def redeem_voucher(request, isp):
             status=400,
         )
     if grant.revoked_reason != "waiting for router":
-        # Live on the router already: let the portal bounce the device through
-        # the hotspot login instead of leaving it on the login page.
+        # Live on the router already: bounce the device through the hotspot
+        # login now. Rendering "you are online" here leaves the phone stuck on
+        # the captive portal until the guest reconnects the Wi-Fi.
+        connect = _hotspot_login_url(request, grant)
+        if connect:
+            return redirect(connect)
         return redirect("portal:isp_index", isp_slug=isp.slug)
     return render(
         request,

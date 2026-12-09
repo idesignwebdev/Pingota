@@ -209,6 +209,44 @@ class HotspotHandoffTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response["Location"].startswith("http://192.168.88.1/login?"))
 
+    def test_reopening_with_only_the_stored_login_link_signs_in(self):
+        # The link arrived on an earlier visit; a later portal request must still
+        # use it, otherwise the page says "online" while the phone is offline.
+        self.client.get(
+            "/portal/demo-hotspot/?mac=A4:5E:60:1C:92:0B"
+            "&link-login-only=http://192.168.88.1/login"
+        )
+        AccessGrant.objects.create(
+            isp=self.isp,
+            customer=self.customer,
+            package=self.package,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timezone.timedelta(minutes=60),
+        )
+
+        response = self.client.get("/portal/demo-hotspot/")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith("http://192.168.88.1/login?"))
+
+    def test_portal_does_not_bounce_again_after_the_router_login(self):
+        self.client.get(
+            "/portal/demo-hotspot/?mac=A4:5E:60:1C:92:0B"
+            "&link-login-only=http://192.168.88.1/login"
+        )
+        AccessGrant.objects.create(
+            isp=self.isp,
+            customer=self.customer,
+            package=self.package,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timezone.timedelta(minutes=60),
+        )
+
+        response = self.client.get("/portal/demo-hotspot/?connected=1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You are online")
+
     @override_settings(PAYSTACK_SECRET_KEY="sk_test_platform")
     def test_returning_device_finds_its_phone_filled_in(self):
         self.customer.phone = "0712345678"
@@ -363,6 +401,26 @@ class AutoReconciliationAndSupportTests(TestCase):
         voucher.refresh_from_db()
         self.assertEqual(voucher.state, "redeemed")
         self.assertTrue(resp["Location"].startswith("http://192.168.88.1/login?"))
+
+    @mock.patch("apps.network.mikrotik.add_hotspot_user")
+    def test_redeeming_a_voucher_signs_the_device_in(self, _add_user):
+        from apps.network.models import Voucher
+
+        voucher = Voucher.objects.create(
+            isp=self.isp, package=self.package, code="RCVO-UCH1"
+        )
+        self.client.get(
+            "/portal/demo-hotspot/?mac=A4:5E:60:1C:92:0B"
+            "&link-login-only=http://192.168.88.1/login"
+        )
+        resp = self.client.post(
+            "/portal/demo-hotspot/voucher/",
+            {"voucher": "rcvo-uch1", "mac": "A4:5E:60:1C:92:0B"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(resp["Location"].startswith("http://192.168.88.1/login?"))
+        voucher.refresh_from_db()
+        self.assertEqual(voucher.state, "redeemed")
 
     def test_reconcile_unknown_code_gives_404(self):
         self.client.get("/portal/demo-hotspot/?mac=A4:5E:60:1C:92:0B")
