@@ -744,6 +744,27 @@ def refetch_portal_login(router) -> RouterResult:
     return RouterResult(ok=True, message=f"Refetched {html_dir}/login.html")
 
 
+def update_routeros(router) -> RouterResult:
+    """Check for RouterOS updates and install if a newer version is available."""
+    with RouterConnection(router) as api:
+        api.command("/system/package/update/check-for-updates")
+        rows = api.command("/system/package/update/print")
+        info = rows[0] if rows else {}
+        installed = str(info.get("installed-version") or "").strip()
+        latest = str(info.get("latest-version") or "").strip()
+        status = str(info.get("status") or "").strip()
+        if not latest or installed == latest or "up to date" in status.lower():
+            return RouterResult(
+                ok=True,
+                message=f"Already up to date (RouterOS {installed or router.routeros_version or 'current'})",
+            )
+        api.command("/system/package/update/install")
+    return RouterResult(
+        ok=True,
+        message=f"Installing RouterOS {latest} (from {installed}); router rebooting.",
+    )
+
+
 def add_walled_garden_host(router, host: str) -> RouterResult:
     """Add a hostname to /ip/hotspot/walled-garden if not already present."""
     clean_host = (host or "").strip().lower()

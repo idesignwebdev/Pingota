@@ -355,11 +355,22 @@ class SupportChatTests(TestCase):
                 "/ppp/profile/add", name="pingota-10240k-5120k", **{"rate-limit": "5120k/10240k"}
             )
 
-        # 2. Refetch login.html action
+        # 2. Refetch login.html & firmware_update actions
         with patch("apps.network.mikrotik.refetch_portal_login", return_value=mikrotik.RouterResult(ok=True, message="Refetched hotspot/login.html")):
             act = dispatch_router_action(isp, router, owner, "refetch_login", background=False)
             self.assertEqual(act.status, "success")
             self.assertIn("Refetched", act.result_message)
+
+        with patch("apps.network.mikrotik.RouterConnection") as mock_conn:
+            api = mock_conn.return_value.__enter__.return_value
+            api.command.side_effect = [
+                [],
+                [{"installed-version": "7.14", "latest-version": "7.15", "status": "New version is available"}],
+                [],
+            ]
+            fw = dispatch_router_action(isp, router, owner, "firmware_update", background=False)
+            self.assertEqual(fw.status, "success")
+            self.assertIn("7.15", fw.result_message)
 
         # 3. Zettatel SMS delivery
         with patch.dict("os.environ", {"ZETTATEL_USERID": "u1", "ZETTATEL_API_KEY": "k1", "ZETTATEL_SENDER_ID": "PINGOTA"}), \

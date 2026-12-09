@@ -52,6 +52,8 @@ def _run_action_once(action_obj: RouterAction) -> mikrotik.RouterResult:
         return mikrotik.reboot_router(router)
     if act == "refetch_login":
         return mikrotik.refetch_portal_login(router)
+    if act == "firmware_update":
+        return mikrotik.update_routeros(router)
     if act == "suspend":
         notice = (payload.get("notice") or "").strip()[:240]
         try:

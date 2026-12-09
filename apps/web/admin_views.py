@@ -816,7 +816,16 @@ def router_action(request, router_id):
     isp = current_isp(request)
     router = get_object_or_404(visible_routers(request), pk=router_id)
     action_name = (request.POST.get("action") or "").strip()
-    allowed = {"enable_hotspot", "disable_hotspot", "kick_all", "reboot", "suspend", "unsuspend", "refetch_login"}
+    allowed = {
+        "enable_hotspot",
+        "disable_hotspot",
+        "kick_all",
+        "reboot",
+        "suspend",
+        "unsuspend",
+        "refetch_login",
+        "firmware_update",
+    }
     if action_name not in allowed:
         return JsonResponse({"ok": False, "error": "Invalid router action."}, status=400)
 
