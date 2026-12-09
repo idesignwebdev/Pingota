@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1C1917">
+  <title>Connecting to {{ isp.name }}</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; box-sizing: border-box; background: #1C1917; color: #1C1917; font: 16px system-ui, sans-serif; }
+    main { width: 100%; max-width: 360px; padding: 28px 24px; box-sizing: border-box; border-radius: 24px; background: #fff; text-align: center; }
+    p { color: #57534E; line-height: 1.5; }
+    button { width: 100%; padding: 14px; border: 0; border-radius: 999px; background: #F28C28; color: #1C1917; font: inherit; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Connecting you to {{ isp.name }}</h1>
+    <p>Your pass is active. This page will close as soon as the Wi-Fi login completes.</p>
+    <form id="router-login" method="post" action="{{ login_url }}">
+      <input type="hidden" name="username" value="{{ username }}">
+      <input type="hidden" name="password" value="{{ password }}">
+      <input type="hidden" name="dst" value="{{ destination }}">
+      <button type="submit">Connect now</button>
+    </form>
+  </main>
+  <script>document.getElementById("router-login").submit();</script>
+</body>
+</html>

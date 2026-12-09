@@ -14,6 +14,7 @@ urlpatterns = [
     path("<slug:isp_slug>/status/<str:reference>/state/", portal_views.status_state, name="status_state"),
     path("<slug:isp_slug>/pass/", portal_views.my_pass, name="my_pass"),
     path("<slug:isp_slug>/hotspot/login.html", portal_views.hotspot_login, name="hotspot_login"),
+    path("<slug:isp_slug>/connect/<str:token>/", portal_views.hotspot_connect, name="hotspot_connect"),
     path("<slug:isp_slug>/voucher/", portal_views.redeem_voucher, name="redeem_voucher"),
     path("<slug:isp_slug>/reconcile/", portal_views.reconcile, name="reconcile"),
     path("<slug:isp_slug>/pppoe/", portal_views.pppoe_checkout, name="pppoe"),

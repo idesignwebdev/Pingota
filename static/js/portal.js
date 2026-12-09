@@ -13,7 +13,7 @@
   var note = root.querySelector("[data-poll-note]");
   var retry = root.querySelector("[data-poll-retry]");
   var attempts = 0;
-  var maxAttempts = 60; // about two minutes at 2s
+  var maxAttempts = 120; // about two minutes at 1s
   var timer = null;
 
   function describe(state) {
@@ -33,7 +33,7 @@
 
   function schedule() {
     if (attempts < maxAttempts) {
-      timer = window.setTimeout(tick, 2000);
+      timer = window.setTimeout(tick, 1000);
     } else {
       showRetry("Still waiting. Check again, or ask the operator for help.");
     }
@@ -90,5 +90,5 @@
     });
   }
 
-  timer = window.setTimeout(tick, 1500);
+  timer = window.setTimeout(tick, 500);
 })();

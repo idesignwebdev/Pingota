@@ -189,10 +189,33 @@ class HotspotHandoffTests(TestCase):
             f"/portal/demo-hotspot/status/{payment.reference}/state/"
         ).json()
 
-        self.assertTrue(state["connect_url"].startswith("http://192.168.88.1/login?"))
-        self.assertIn("username=pg-a45e601c920b", state["connect_url"])
-        self.assertIn("password=A45E601C920B", state["connect_url"])
-        self.assertIn("dst=http%3A%2F%2Fexample.com%2Fnews", state["connect_url"])
+        self.assertIn("/portal/demo-hotspot/connect/", state["connect_url"])
+
+    def test_connection_bridge_posts_credentials_to_router(self):
+        AccessGrant.objects.create(
+            isp=self.isp,
+            customer=self.customer,
+            package=self.package,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timezone.timedelta(minutes=60),
+        )
+        self.client.get(
+            "/portal/demo-hotspot/?mac=A4:5E:60:1C:92:0B"
+            "&link-login-only=http://192.168.88.1/login"
+            "&link-orig=http://example.com/news"
+        )
+        handoff = self.client.get("/portal/demo-hotspot/")
+        path = handoff["Location"].split("/portal/demo-hotspot", 1)[1]
+        response = self.client.get(f"/portal/demo-hotspot{path}")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'action="http://192.168.88.1/login"')
+        self.assertContains(response, 'name="username" value="pg-a45e601c920b"')
+        self.assertContains(response, 'name="password" value="A45E601C920B"')
+        self.assertContains(response, 'name="dst" value="http://example.com/news"')
+        self.assertContains(response, 'id="router-login" method="post"')
+        self.assertContains(response, 'router-login").submit()')
+        self.assertEqual(response["Cache-Control"], "no-store")
 
     def test_reopening_the_portal_with_a_pass_signs_the_device_in(self):
         AccessGrant.objects.create(
@@ -207,7 +230,7 @@ class HotspotHandoffTests(TestCase):
             "&link-login-only=http://192.168.88.1/login"
         )
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("/portal/demo-hotspot/connect/", response["Location"])
 
     def test_reopening_with_only_the_stored_login_link_signs_in(self):
         # The link arrived on an earlier visit; a later portal request must still
@@ -227,7 +250,7 @@ class HotspotHandoffTests(TestCase):
         response = self.client.get("/portal/demo-hotspot/")
 
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("/portal/demo-hotspot/connect/", response["Location"])
 
     def test_portal_does_not_bounce_again_after_the_router_login(self):
         self.client.get(
@@ -325,7 +348,7 @@ class AutoReconciliationAndSupportTests(TestCase):
             {"code": "SH12ABC345", "mac": "A4:5E:60:1C:92:0B"},
         )
         self.assertEqual(resp.status_code, 302)
-        self.assertTrue(resp["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("/portal/demo-hotspot/connect/", resp["Location"])
 
     @mock.patch("apps.network.mikrotik.add_hotspot_user")
     def test_reconcile_with_paystack_reference(self, _add_user):
@@ -357,7 +380,7 @@ class AutoReconciliationAndSupportTests(TestCase):
             {"code": "pg-paystack-test", "mac": "A4:5E:60:1C:92:0B"},
         )
         self.assertEqual(resp.status_code, 302)
-        self.assertTrue(resp["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("/portal/demo-hotspot/connect/", resp["Location"])
 
     @mock.patch("apps.network.mikrotik.add_hotspot_user")
     def test_reconcile_with_support_code(self, _add_user):
@@ -378,7 +401,7 @@ class AutoReconciliationAndSupportTests(TestCase):
             {"code": "PG-778899", "mac": "A4:5E:60:1C:92:0B"},
         )
         self.assertEqual(resp.status_code, 302)
-        self.assertTrue(resp["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("/portal/demo-hotspot/connect/", resp["Location"])
 
     @mock.patch("apps.network.mikrotik.add_hotspot_user")
     def test_reconcile_with_voucher_code(self, _add_user):
@@ -400,7 +423,7 @@ class AutoReconciliationAndSupportTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         voucher.refresh_from_db()
         self.assertEqual(voucher.state, "redeemed")
-        self.assertTrue(resp["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("/portal/demo-hotspot/connect/", resp["Location"])
 
     @mock.patch("apps.network.mikrotik.add_hotspot_user")
     def test_redeeming_a_voucher_signs_the_device_in(self, _add_user):
@@ -418,7 +441,7 @@ class AutoReconciliationAndSupportTests(TestCase):
             {"voucher": "rcvo-uch1", "mac": "A4:5E:60:1C:92:0B"},
         )
         self.assertEqual(resp.status_code, 302)
-        self.assertTrue(resp["Location"].startswith("http://192.168.88.1/login?"))
+        self.assertIn("/portal/demo-hotspot/connect/", resp["Location"])
         voucher.refresh_from_db()
         self.assertEqual(voucher.state, "redeemed")
 

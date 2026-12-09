@@ -11,10 +11,11 @@ import re
 import secrets
 from decimal import Decimal
 from functools import wraps
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core import signing
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -721,15 +722,9 @@ def status_state(request, isp, reference: str):
 
 
 def _hotspot_login_url(request, grant) -> str:
-    """RouterOS login URL that signs the device in once its pass exists.
-
-    The hotspot login page handed us ``link-login-only``; submitting the user
-    the panel created turns "paid" into "online" without the guest retyping
-    anything. The password is the device MAC, which the router already knows.
-    """
+    """Short lived Pingota handoff that POSTs credentials to RouterOS."""
     if getattr(grant, "service_type", "hotspot") == "pppoe":
         return ""
-    link = _safe_hotspot_url(request.session.get("hotspot_link_login_only", ""))
     mac = request.session.get("portal_mac", "") or (
         grant.customer.mac_address if grant and grant.customer else ""
     )
@@ -741,31 +736,70 @@ def _hotspot_login_url(request, grant) -> str:
         and grant.revoked_reason != "waiting for router"
     ):
         return ""
-    if not link:
-        link = "http://192.168.88.1/login"
     try:
-        params = {
-            "username": hotspot_user_name(mac),
-            "password": normalise_mac(mac).replace(":", ""),
-        }
+        normalise_mac(mac)
     except ValueError:
         return ""
+    token = signing.dumps(str(grant.pk), salt="portal.hotspot-connect")
+    return f"{settings.PUBLIC_BASE_URL}/portal/{grant.isp.slug}/connect/{token}/"
+
+
+@require_GET
+def hotspot_connect(request, isp_slug, token: str):
+    """POST the newly active device's credentials to the router login form.
+
+    RouterOS hotspot login is a form POST. Redirecting to its login URL with
+    credentials in a query string leaves some RouterOS/browser combinations
+    on the captive page, which looks like the pass needs Wi-Fi toggled.
+    """
+    isp = get_object_or_404(Isp, slug=isp_slug)
+    try:
+        grant_id = signing.loads(token, salt="portal.hotspot-connect", max_age=300)
+    except signing.BadSignature:
+        raise Http404
+    grant = get_object_or_404(
+        AccessGrant.objects.select_related("customer", "isp"), pk=grant_id, isp=isp
+    )
+    # Validate directly so an expired or queued grant can never be submitted.
+    if not (
+        grant.state == "active"
+        and grant.seconds_left > 0
+        and grant.revoked_reason != "waiting for router"
+        and grant.service_type != "pppoe"
+    ):
+        raise Http404
+
+    link = _safe_hotspot_url(request.session.get("hotspot_link_login_only", ""))
+    if not link:
+        link = "http://192.168.88.1/login"
+    mac = grant.customer.mac_address
+    try:
+        username = hotspot_user_name(mac)
+        password = normalise_mac(mac).replace(":", "")
+    except ValueError:
+        raise Http404
     original = _safe_hotspot_url(request.session.get("hotspot_link_orig", ""))
+    status_ref = grant.payments.first().reference if grant.payments.exists() else ""
     if original:
-        params["dst"] = original
+        destination = original
+    elif status_ref:
+        destination = f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/status/{status_ref}/?connected=1"
     else:
-        status_ref = (
-            grant.payments.first().reference
-            if hasattr(grant, "payments") and grant.payments.exists()
-            else ""
-        )
-        if status_ref:
-            params["dst"] = (
-                f"{settings.PUBLIC_BASE_URL}/portal/{grant.isp.slug}/status/{status_ref}/?connected=1"
-            )
-        else:
-            params["dst"] = f"{settings.PUBLIC_BASE_URL}/portal/{grant.isp.slug}/?connected=1"
-    return f"{link}?{urlencode(params)}"
+        destination = f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/?connected=1"
+    response = render(
+        request,
+        "portal/hotspot_connect.html",
+        {
+            "isp": isp,
+            "login_url": link,
+            "username": username,
+            "password": password,
+            "destination": destination,
+        },
+    )
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @require_GET
