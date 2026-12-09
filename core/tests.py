@@ -10,6 +10,7 @@ from django.core import mail
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from apps.tenants.models import Isp
 from core import scheduler
 
 
@@ -94,6 +95,47 @@ class BootstrapCommandTests(TestCase):
 
         user = get_user_model().objects.get(username="owner@example.com")
         self.assertTrue(EmailConfirmed.objects.filter(user=user).exists())
+
+
+class ConfirmOperatorsCommandTests(TestCase):
+    def setUp(self):
+        from apps.accounts.models import Membership
+
+        self.isp = Isp.objects.create(name="Kondele Fibre", slug="kondele")
+        self.operator = get_user_model().objects.create_user(
+            username="ops@example.com",
+            email="ops@example.com",
+            password="operator-pass-123",
+        )
+        Membership.objects.create(user=self.operator, isp=self.isp, role="owner")
+
+    def test_dry_run_lists_without_writing(self):
+        from apps.accounts.models import EmailConfirmed
+
+        out = StringIO()
+
+        call_command("confirm_operators", stdout=out)
+
+        self.assertIn("Would confirm ops@example.com", out.getvalue())
+        self.assertFalse(EmailConfirmed.objects.filter(user=self.operator).exists())
+
+    def test_apply_confirms_operators_and_is_idempotent(self):
+        from apps.accounts import verification
+        from apps.accounts.models import EmailConfirmed
+
+        staff = get_user_model().objects.create_user(
+            username="owner@example.com", is_staff=True
+        )
+
+        call_command("confirm_operators", "--apply", stdout=StringIO())
+        call_command("confirm_operators", "--apply", stdout=StringIO())
+
+        self.assertTrue(EmailConfirmed.objects.filter(user=self.operator).exists())
+        self.assertEqual(
+            EmailConfirmed.objects.filter(user=self.operator).count(), 1
+        )
+        self.assertFalse(EmailConfirmed.objects.filter(user=staff).exists())
+        self.assertTrue(verification.is_verified(self.operator))
 
 
 @override_settings(
