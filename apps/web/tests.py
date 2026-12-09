@@ -119,6 +119,18 @@ class AuthFlowTests(TestCase):
             fetch_redirect_response=False,
         )
 
+    def test_marketing_sign_out_forms_post_to_logout(self):
+        self.client.force_login(self.operator)
+        response = self.client.get("/")
+        # Both the header and footer must post: GET /admin/logout/ is 405.
+        self.assertContains(response, 'action="/admin/logout/"', count=2)
+        self.assertNotContains(response, 'href="/admin/logout/"')
+
+    def test_logout_get_is_not_allowed(self):
+        self.client.force_login(self.operator)
+        response = self.client.get("/admin/logout/")
+        self.assertEqual(response.status_code, 405)
+
     def test_password_change_then_sign_in_with_the_new_password(self):
         self.client.force_login(self.operator)
         response = self.client.post(

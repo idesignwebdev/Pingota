@@ -645,6 +645,11 @@ textarea[aria-invalid="true"] {
   align-items: center;
 }
 
+.site-header__actions form {
+  display: flex;
+  margin: 0;
+}
+
 .nav-toggle {
   display: none;
   padding: 8px 0;
@@ -720,6 +725,25 @@ textarea[aria-invalid="true"] {
   gap: var(--space-4);
   flex-wrap: wrap;
   font-size: 0.9rem;
+}
+
+.footer-links form {
+  display: flex;
+  margin: 0;
+}
+
+.footer-links button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.footer-links button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Marketing sections. */

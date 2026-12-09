@@ -19,7 +19,10 @@
         {% else %}
           <a class="btn btn--secondary btn--sm" href="{% url 'panel:overview' %}">Dashboard</a>
         {% endif %}
-        <a class="btn btn--primary btn--sm" href="{% url 'logout' %}">Sign out</a>
+        <form method="post" action="{% url 'logout' %}" data-busy="Signing out">
+          {% csrf_token %}
+          <button class="btn btn--primary btn--sm" type="submit">Sign out</button>
+        </form>
       {% else %}
         <a class="btn btn--secondary btn--sm" href="{% url 'login' %}">Sign in</a>
         <a class="btn btn--primary btn--sm" href="/signup/">Create a panel</a>
@@ -50,7 +53,10 @@
         {% else %}
           <a href="{% url 'panel:overview' %}">Dashboard</a>
         {% endif %}
-        <a href="{% url 'logout' %}">Sign out</a>
+        <form method="post" action="{% url 'logout' %}" data-busy="Signing out">
+          {% csrf_token %}
+          <button type="submit">Sign out</button>
+        </form>
       {% else %}
         <a href="{% url 'login' %}">Operator sign in</a>
       {% endif %}
