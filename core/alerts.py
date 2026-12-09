@@ -123,6 +123,17 @@ def notify_router_down(router, reason: str = "") -> None:
     )
 
 
+def notify_router_up(router) -> None:
+    """Alert once when a router that had failed answers again."""
+    _email_safely("router_up_email", router)
+    send_alert(
+        title="Router Back Online",
+        message=f"Router '{router.name}' ({router.isp.name}) is answering again.",
+        priority="default",
+        tags=["white_check_mark", "satellite"],
+    )
+
+
 def _email_safely(function: str, *args, **kwargs) -> None:
     """Run a mailer helper; mail is never allowed to break the caller."""
     try:

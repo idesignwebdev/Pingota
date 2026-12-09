@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 import threading
 import time
 
@@ -55,31 +54,29 @@ def _note_result(router, ok: bool, now: float) -> None:
     delay = min(BACKOFF_BASE * (2 ** (count - 1)), BACKOFF_MAX)
     _backoff[key] = now + delay
 
-# Management commands that must never spin up the sweeper.
-_NO_SCHEDULER_COMMANDS = {
-    "migrate",
-    "makemigrations",
-    "collectstatic",
-    "shell",
-    "test",
-    "seed_demo",
-    "bootstrap",
-    "tick",
-    "createsuperuser",
-    "check",
-}
+
+def should_start() -> bool:
+    """True only in the WSGI/Gunicorn serving process.
+
+    ``config.wsgi`` sets ``PINGOTA_WEB_PROCESS=1``. Management commands, the
+    test runner and the autoreloader import the app without that flag, so the
+    sweeper no longer starts while ``migrate`` or ``collectstatic`` runs.
+    """
+    if not settings.SCHEDULER_ENABLED:
+        return False
+    if os.environ.get("RUN_SCHEDULER", "true").lower() not in {"1", "true", "yes"}:
+        return False
+    return os.environ.get("PINGOTA_WEB_PROCESS") == "1"
 
 
 def tick() -> dict:
     """Run one pass of all jobs. Also used by the ``tick`` management command."""
-    from apps.network import mikrotik
     from apps.network.provisioning import (
         expire_due_grants,
         restore_missing_grants,
         retry_pending_grants,
         revoke_suspended_grants,
     )
-    from apps.tenants.models import Router
 
     result = {"expired": 0, "suspended": 0, "recovered": 0, "restored": 0, "routers": 0}
     try:
@@ -99,11 +96,7 @@ def tick() -> dict:
     except Exception:  # noqa: BLE001
         log.exception("grant restore failed")
     try:
-        for router in Router.objects.filter(enabled=True).select_related("isp"):
-            if router.isp.service_suspended:
-                continue
-            mikrotik.record_health(router)
-            result["routers"] += 1
+        result["routers"] = _sample_routers()
     except Exception:  # noqa: BLE001
         log.exception("router health sampling failed")
     return result
@@ -134,20 +127,9 @@ def _claim_singleton() -> bool:
 
 
 def start() -> None:
-    """Start the loop if this process should run it (not during migrations)."""
+    """Start the loop only inside the web process."""
     global _started
-    if not settings.SCHEDULER_ENABLED:
-        return
-    # Gunicorn imports the app in workers plus the master; RUN_SCHEDULER lets
-    # you pin it to one container when scaling horizontally.
-    if os.environ.get("RUN_SCHEDULER", "true").lower() not in {"1", "true", "yes"}:
-        return
-    command = (sys.argv[1] if len(sys.argv) > 1 else "").lstrip("-")
-    if command in _NO_SCHEDULER_COMMANDS:
-        return
-    # Under the test runner the sweeper would fire against the test database
-    # and keep the process alive after the last test.
-    if "test" in sys.argv or os.environ.get("PYTEST_CURRENT_TEST"):
+    if not should_start():
         return
 
     with _lock:
@@ -228,16 +210,45 @@ def _enforce_fup() -> None:
         log.exception("FUP enforcement failed")
 
 
-def _sample_routers() -> None:
+def _sample_routers() -> int:
+    """Probe due routers concurrently so one slow device cannot hold the rest.
+
+    A router that just failed stays in its backoff window and is skipped, so a
+    dead device costs one connect timeout every 30s -> 15min instead of one on
+    every tick. ``record_health`` owns the transition (and the alert), while
+    this function only updates the scheduler's backoff bookkeeping.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    from django.db import close_old_connections
+
     from apps.network import mikrotik
     from apps.tenants.models import Router
 
     now = time.monotonic()
-    for router in Router.objects.filter(enabled=True).select_related("isp")[:50]:
-        if router.isp.service_suspended:
-            continue
-        if not _reachable(router, now):
-            continue
-        mikrotik.record_health(router)
-        router.refresh_from_db(fields=["last_status"])
-        _note_result(router, router.last_status == "online", now)
+    routers = [
+        router
+        for router in Router.objects.filter(enabled=True).select_related("isp")[:50]
+        if not router.isp.service_suspended and _reachable(router, now)
+    ]
+    if not routers:
+        return 0
+
+    def probe(router):
+        try:
+            return router, mikrotik.record_health(router)
+        finally:
+            close_old_connections()
+
+    sampled = 0
+    with ThreadPoolExecutor(max_workers=min(4, len(routers))) as pool:
+        futures = [pool.submit(probe, router) for router in routers]
+        for future in as_completed(futures):
+            try:
+                router, ok = future.result()
+            except Exception:  # noqa: BLE001 - one broken probe must not stop others
+                log.exception("router health probe crashed")
+                continue
+            _note_result(router, ok, now)
+            sampled += 1
+    return sampled

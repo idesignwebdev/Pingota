@@ -1,0 +1,111 @@
+"""Scheduler gating, bootstrap idempotency and mail logging."""
+from __future__ import annotations
+
+import os
+from io import StringIO
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core import mail
+from django.core.management import call_command
+from django.test import SimpleTestCase, TestCase, override_settings
+
+from core import scheduler
+
+
+@override_settings(SCHEDULER_ENABLED=True)
+class SchedulerGateTests(SimpleTestCase):
+    def test_management_commands_do_not_start_the_sweeper(self):
+        with mock.patch.dict(os.environ, {"RUN_SCHEDULER": "true"}, clear=False):
+            os.environ.pop("PINGOTA_WEB_PROCESS", None)
+            self.assertFalse(scheduler.should_start())
+
+    def test_wsgi_process_starts_the_sweeper(self):
+        with mock.patch.dict(
+            os.environ,
+            {"PINGOTA_WEB_PROCESS": "1", "RUN_SCHEDULER": "true"},
+            clear=False,
+        ):
+            self.assertTrue(scheduler.should_start())
+
+    def test_run_scheduler_false_pins_it_off(self):
+        with mock.patch.dict(
+            os.environ,
+            {"PINGOTA_WEB_PROCESS": "1", "RUN_SCHEDULER": "false"},
+            clear=False,
+        ):
+            self.assertFalse(scheduler.should_start())
+
+    @override_settings(SCHEDULER_ENABLED=False)
+    def test_setting_disables_it_everywhere(self):
+        with mock.patch.dict(os.environ, {"PINGOTA_WEB_PROCESS": "1"}, clear=False):
+            self.assertFalse(scheduler.should_start())
+
+
+class BootstrapCommandTests(TestCase):
+    def run_bootstrap(self, *args):
+        return call_command("bootstrap", *args, stdout=StringIO())
+
+    def test_password_is_only_set_when_the_account_is_created(self):
+        env = {
+            "ADMIN_USERNAME": "owner@example.com",
+            "ADMIN_PASSWORD": "first-password-123",
+        }
+        with mock.patch.dict(os.environ, env, clear=False):
+            self.run_bootstrap()
+
+        user = get_user_model().objects.get(username="owner@example.com")
+        user.set_password("changed-by-owner-456")
+        user.save(update_fields=["password"])
+
+        with mock.patch.dict(
+            os.environ, {**env, "ADMIN_PASSWORD": "env-password-789"}, clear=False
+        ):
+            self.run_bootstrap()
+
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("changed-by-owner-456"))
+        self.assertFalse(user.check_password("env-password-789"))
+
+    def test_reset_password_flag_is_the_deliberate_override(self):
+        env = {
+            "ADMIN_USERNAME": "owner@example.com",
+            "ADMIN_PASSWORD": "first-password-123",
+        }
+        with mock.patch.dict(os.environ, env, clear=False):
+            self.run_bootstrap()
+            self.run_bootstrap("--reset-password")
+
+        user = get_user_model().objects.get(username="owner@example.com")
+        self.assertTrue(user.check_password("first-password-123"))
+
+    def test_bootstrap_confirms_the_platform_login(self):
+        from apps.accounts.models import EmailConfirmed
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "ADMIN_USERNAME": "owner@example.com",
+                "ADMIN_PASSWORD": "first-password-123",
+            },
+            clear=False,
+        ):
+            self.run_bootstrap()
+
+        user = get_user_model().objects.get(username="owner@example.com")
+        self.assertTrue(EmailConfirmed.objects.filter(user=user).exists())
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    EMAIL_HOST="smtp.example.test",
+)
+class MailLoggingTests(SimpleTestCase):
+    def test_successful_delivery_is_logged(self):
+        with self.assertLogs("core.mailer", level="INFO") as logs:
+            from core import mailer
+
+            mailer._send("Subject", "Body", None, ["owner@example.com"])
+
+        self.assertIn("email sent", "\n".join(logs.output))
+        self.assertEqual(len(mail.outbox), 1)

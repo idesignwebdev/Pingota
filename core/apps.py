@@ -28,8 +28,8 @@ class CoreConfig(AppConfig):
 
         mongo_permissions.connect()
 
-        # Start the sweeper in the serving process only; management commands
-        # are filtered inside scheduler.start().
+        # Start the sweeper in the serving process only. ``config.wsgi`` marks
+        # that process; management commands and tests never set the flag.
         from core import scheduler
 
         scheduler.start()

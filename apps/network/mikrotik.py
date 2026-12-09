@@ -497,8 +497,15 @@ def apply_profile(router, mac: str, profile: str) -> RouterResult:
     return RouterResult(ok=True, message=f"Moved to profile {profile}")
 
 
-def record_health(router) -> None:
-    """Persist a RouterMetric row. Never raises: monitoring must not break traffic."""
+def record_health(router) -> bool:
+    """Persist a RouterMetric row and report whether the router answered.
+
+    Never raises: monitoring must not break traffic. The state transition owns
+    the alerts — one when a router that was online stops answering, one when it
+    comes back. Every later failed sample only records a metric row, so a dead
+    device cannot send a mail per tick. The caller uses the return value for its
+    own backoff bookkeeping.
+    """
     from apps.network.models import RouterMetric
 
     started = time.monotonic()
@@ -511,6 +518,7 @@ def record_health(router) -> None:
             active = api.command("/ip/hotspot/active/print")
         latency = int((time.monotonic() - started) * 1000)
         info = (resource or [{}])[0]
+        was_offline = bool(router.last_status) and router.last_status != "online"
         _health_misses.pop(str(router.pk), None)
         router.last_seen_at = timezone.now()
         router.last_status = "online"
@@ -522,24 +530,40 @@ def record_health(router) -> None:
             reachable=True,
             latency_ms=latency,
         )
+        if was_offline:
+            log.info("router recovered: %s", router)
+            try:
+                from core import alerts
+
+                alerts.notify_router_up(router)
+            except Exception:  # noqa: BLE001 - an alert must not break monitoring
+                log.exception("router recovery alert failed for %s", router.pk)
+        return True
     except (RouterError, ValueError, OSError) as exc:
         key = str(router.pk)
         misses = _health_misses.get(key, 0) + 1
         _health_misses[key] = misses
         RouterMetric.objects.create(router=router, reachable=False, latency_ms=0)
-        log.warning("router health failed (%s/%s): %s -> %s", misses, HEALTH_MISSES_BEFORE_OFFLINE, router, exc)
+        reason = str(exc)[:120]
+        # A single timeout is usually a WireGuard re-handshake, a guest login
+        # burst or a busy CPU. Keep the badge and skip the alert.
         if misses < HEALTH_MISSES_BEFORE_OFFLINE:
-            # A single timeout is usually a WireGuard re-handshake, a guest
-            # login burst or a busy CPU. Keep the badge and skip the alert; the
-            # metric row still records the miss.
-            return
-        was_online = router.last_status == "online"
-        router.last_status = str(exc)[:120]
-        router.save(update_fields=["last_status"])
-        if was_online:
-            try:
-                from core import alerts
+            log.debug("router health miss (%s/%s): %s -> %s", misses, HEALTH_MISSES_BEFORE_OFFLINE, router, exc)
+            return False
 
-                alerts.notify_router_down(router, str(exc)[:120])
-            except Exception:
-                pass
+        was_online = router.last_status == "online"
+        router.last_status = reason
+        router.save(update_fields=["last_status"])
+        if not was_online:
+            # Already marked offline: the transition happened earlier and both
+            # the operator and the platform inbox have been told once.
+            log.debug("router still offline: %s -> %s", router, reason)
+            return False
+        log.warning("router offline: %s -> %s", router, reason)
+        try:
+            from core import alerts
+
+            alerts.notify_router_down(router, reason)
+        except Exception:  # noqa: BLE001 - an alert must not break monitoring
+            log.exception("router down alert failed for %s", router.pk)
+        return False

@@ -1,0 +1,12 @@
+Router back online
+
+{{ isp_name }} router "{{ router_name }}" ({{ router_host }}) is answering
+again. Guests can buy and renew access on it.
+
+  {{ router_url }}
+
+Pingota sends this notice once per recovery. It does not repeat while the
+router stays online.
+{% if support_phone %}
+
+Support: {{ support_phone }}{% endif %}

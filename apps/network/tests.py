@@ -134,15 +134,49 @@ class HealthHysteresisTests(TestCase):
     def test_one_timeout_keeps_the_badge_and_stays_quiet(self, connection, notify):
         connection.side_effect = RouterError("10.100.0.2:8728 unreachable")
 
-        record_health(self.router)
+        self.assertFalse(record_health(self.router))
         self.router.refresh_from_db()
         self.assertEqual(self.router.last_status, "online")
         notify.assert_not_called()
 
-        record_health(self.router)
+        self.assertFalse(record_health(self.router))
         self.router.refresh_from_db()
         self.assertIn("unreachable", self.router.last_status)
         notify.assert_called_once()
+
+    @mock.patch("core.alerts.notify_router_down")
+    @mock.patch("apps.network.mikrotik.RouterConnection")
+    def test_repeated_failures_do_not_repeat_the_alert(self, connection, notify):
+        connection.side_effect = RouterError("timed out")
+
+        for _ in range(5):
+            record_health(self.router)
+
+        notify.assert_called_once()
+
+    @mock.patch("core.alerts.notify_router_up")
+    @mock.patch("core.alerts.notify_router_down")
+    @mock.patch("apps.network.mikrotik.RouterConnection")
+    def test_recovery_alerts_once(self, connection, down, up):
+        connection.side_effect = RouterError("timed out")
+        record_health(self.router)
+        record_health(self.router)
+        down.assert_called_once()
+
+        api = connection.return_value.__enter__.return_value
+        api.command.side_effect = lambda cmd, **kwargs: {
+            "/system/identity/print": [{"name": "MikroTik"}],
+            "/system/resource/print": [{"cpu-load": "5"}],
+            "/ip/hotspot/active/print": [],
+        }[cmd]
+        connection.side_effect = None
+
+        self.assertTrue(record_health(self.router))
+        self.assertTrue(record_health(self.router))
+
+        self.router.refresh_from_db()
+        self.assertEqual(self.router.last_status, "online")
+        up.assert_called_once()
 
     @mock.patch("core.alerts.notify_router_down")
     @mock.patch("apps.network.mikrotik.RouterConnection")

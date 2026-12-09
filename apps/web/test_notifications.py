@@ -155,6 +155,13 @@ class MailerTests(TestCase):
                 isp_name="X", router_name="R", router_host="10.0.0.1", reason="down",
                 router_url="https://x", support_phone="",
             ),
+            "router_up": dict(
+                isp_name="X", router_name="R", router_host="10.0.0.1",
+                router_url="https://x", support_phone="",
+            ),
+            "password_reset": dict(
+                business_name="X", reset_url="https://x/admin/password-reset/1/tok/", days=3,
+            ),
             "plan_receipt": dict(
                 isp_name="X", plan_name="Growth", amount="KES 1,000", provider="PAYSTACK",
                 reference="ref", period_end="",
