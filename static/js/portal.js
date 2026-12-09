@@ -79,7 +79,12 @@
         schedule();
       })
       .catch(function () {
-        showRetry("We could not check the status. Your payment is not lost. Check again, or ask the operator for help.");
+        if (attempts < maxAttempts) {
+          if (note) note.textContent = "Connection interrupted. Retrying automatically.";
+          schedule();
+        } else {
+          showRetry("We could not check the status. Your payment is not lost. Check again, or ask the operator for help.");
+        }
       });
   }
 

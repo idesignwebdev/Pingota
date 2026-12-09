@@ -104,14 +104,24 @@ def _initialize(
     if subaccount:
         payload["subaccount"] = subaccount
 
-    resp = httpx.post(
-        f"{settings.PAYSTACK_BASE_URL}/transaction/initialize",
-        json=payload,
-        headers={"Authorization": f"Bearer {secret}"},
-        timeout=TIMEOUT,
-    )
-    body = resp.json() if resp.content else {}
-    if resp.status_code >= 400 or not body.get("status"):
+    try:
+        resp = httpx.post(
+            f"{settings.PAYSTACK_BASE_URL}/transaction/initialize",
+            json=payload,
+            headers={"Authorization": f"Bearer {secret}"},
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as exc:
+        raise PaystackError("Could not reach Paystack to start checkout") from exc
+    if resp.status_code >= 400:
+        raise PaystackError(f"Paystack returned HTTP {resp.status_code}")
+    try:
+        body = resp.json() if resp.content else {}
+    except ValueError as exc:
+        raise PaystackError("Paystack returned an unreadable checkout response") from exc
+    if not isinstance(body, dict):
+        raise PaystackError("Paystack returned an invalid checkout response")
+    if not body.get("status"):
         raise PaystackError(body.get("message") or f"Paystack returned HTTP {resp.status_code}")
     return body["data"]
 
@@ -140,13 +150,23 @@ def initialize_platform(payment, *, email: str, callback_url: str, metadata: dic
 
 
 def _verify(reference: str, secret: str) -> dict:
-    resp = httpx.get(
-        f"{settings.PAYSTACK_BASE_URL}/transaction/verify/{reference}",
-        headers={"Authorization": f"Bearer {secret}"},
-        timeout=TIMEOUT,
-    )
-    body = resp.json() if resp.content else {}
-    if resp.status_code >= 400 or not body.get("status"):
+    try:
+        resp = httpx.get(
+            f"{settings.PAYSTACK_BASE_URL}/transaction/verify/{reference}",
+            headers={"Authorization": f"Bearer {secret}"},
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as exc:
+        raise PaystackError("Could not reach Paystack to verify the payment") from exc
+    if resp.status_code >= 400:
+        raise PaystackError(f"Paystack verification returned HTTP {resp.status_code}")
+    try:
+        body = resp.json() if resp.content else {}
+    except ValueError as exc:
+        raise PaystackError("Paystack returned an unreadable verification response") from exc
+    if not isinstance(body, dict):
+        raise PaystackError("Paystack returned an invalid verification response")
+    if not body.get("status"):
         raise PaystackError(body.get("message") or "Verification failed")
     return body["data"]
 

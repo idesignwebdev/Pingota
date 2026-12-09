@@ -274,6 +274,53 @@ class AuditScenarioTests(TransactionTestCase):
         self.assertEqual(grant.revoked_reason, "")
         self.assertEqual(grant.state, "active")
 
+    def test_06b_one_offline_router_does_not_block_another(self):
+        from apps.network.models import AccessGrant
+
+        other_router = Router.objects.create(
+            isp=self.isp,
+            name="R2",
+            host="10.70.0.3",
+            status="connected",
+            enabled=True,
+        )
+        now = timezone.now()
+        grants = []
+        for suffix, router, start in (
+            ("11", self.router, now),
+            ("12", other_router, now - timedelta(minutes=1)),
+        ):
+            customer = Customer.objects.create(
+                isp=self.isp, mac_address=f"AA:BB:CC:DD:EE:{suffix}"
+            )
+            grants.append(
+                AccessGrant.objects.create(
+                    isp=self.isp,
+                    customer=customer,
+                    package=self.pkg_hr,
+                    router=router,
+                    state="active",
+                    revoked_reason="waiting for router",
+                    started_at=start,
+                    expires_at=now + timedelta(minutes=60),
+                )
+            )
+
+        with patch(
+            "apps.network.mikrotik.add_hotspot_user",
+            side_effect=[
+                mikrotik.RouterUnreachable("first router down"),
+                mikrotik.RouterResult(ok=True, message="ok"),
+            ],
+        ) as add_user:
+            self.assertEqual(retry_pending_grants(), 1)
+
+        self.assertEqual(add_user.call_count, 2)
+        grants[0].refresh_from_db()
+        grants[1].refresh_from_db()
+        self.assertEqual(grants[0].revoked_reason, "waiting for router")
+        self.assertEqual(grants[1].revoked_reason, "")
+
     def test_07_router_reboot_restores_active_users_with_remaining_time(self):
         """Scenario 7: Router reboot -> active users restored with remaining time if router loses volatile state."""
         cust = Customer.objects.create(isp=self.isp, mac_address="AA:BB:CC:DD:EE:07")

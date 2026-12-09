@@ -26,21 +26,35 @@ class MpesaError(RuntimeError):
     pass
 
 
+def _response_json(resp, action: str) -> dict:
+    try:
+        data = resp.json() if resp.content else {}
+    except ValueError as exc:
+        raise MpesaError(f"Daraja returned an unreadable response while {action}") from exc
+    return data if isinstance(data, dict) else {}
+
+
 def _base_url(env: str) -> str:
     return SANDBOX if (env or "").lower() == "sandbox" else PRODUCTION
 
 
 def access_token(cfg) -> str:
     auth = base64.b64encode(f"{cfg.get_consumer_key()}:{cfg.get_secret()}".encode()).decode()
-    resp = httpx.get(
-        f"{_base_url(settings.MPESA_ENV)}/oauth/v1/generate",
-        params={"grant_type": "client_credentials"},
-        headers={"Authorization": f"Basic {auth}"},
-        timeout=TIMEOUT,
-    )
+    try:
+        resp = httpx.get(
+            f"{_base_url(settings.MPESA_ENV)}/oauth/v1/generate",
+            params={"grant_type": "client_credentials"},
+            headers={"Authorization": f"Basic {auth}"},
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as exc:
+        raise MpesaError("Could not reach Daraja to get an access token") from exc
     if resp.status_code >= 400:
         raise MpesaError(f"Daraja auth failed: HTTP {resp.status_code}")
-    return resp.json().get("access_token", "")
+    token = _response_json(resp, "getting an access token").get("access_token", "")
+    if not token:
+        raise MpesaError("Daraja did not return an access token")
+    return token
 
 
 class PlatformMpesaConfig:
@@ -131,13 +145,16 @@ def _stk_push(cfg, payment, phone: str, *, callback_url: str, description: str) 
         "AccountReference": payment.reference[:12],
         "TransactionDesc": description[:60],
     }
-    resp = httpx.post(
-        f"{_base_url(settings.MPESA_ENV)}/mpesa/stkpush/v1/processrequest",
-        json=payload,
-        headers={"Authorization": f"Bearer {access_token(cfg)}"},
-        timeout=TIMEOUT,
-    )
-    body = resp.json() if resp.content else {}
+    try:
+        resp = httpx.post(
+            f"{_base_url(settings.MPESA_ENV)}/mpesa/stkpush/v1/processrequest",
+            json=payload,
+            headers={"Authorization": f"Bearer {access_token(cfg)}"},
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as exc:
+        raise MpesaError("Could not reach Daraja to send the payment prompt") from exc
+    body = _response_json(resp, "sending the payment prompt")
     if resp.status_code >= 400 or body.get("ResponseCode") not in ("0", 0):
         raise MpesaError(body.get("errorMessage") or "STK push was rejected")
     return body
@@ -203,13 +220,18 @@ def query_stk_status(payment) -> dict:
         "Timestamp": timestamp,
         "CheckoutRequestID": checkout_id,
     }
-    resp = httpx.post(
-        f"{_base_url(settings.MPESA_ENV)}/mpesa/stkpushquery/v1/query",
-        json=payload,
-        headers={"Authorization": f"Bearer {access_token(cfg)}"},
-        timeout=TIMEOUT,
-    )
-    return resp.json() if resp.content else {}
+    try:
+        resp = httpx.post(
+            f"{_base_url(settings.MPESA_ENV)}/mpesa/stkpushquery/v1/query",
+            json=payload,
+            headers={"Authorization": f"Bearer {access_token(cfg)}"},
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as exc:
+        raise MpesaError("Could not reach Daraja to confirm the payment") from exc
+    if resp.status_code >= 400:
+        raise MpesaError(f"Daraja payment query failed: HTTP {resp.status_code}")
+    return _response_json(resp, "confirming the payment")
 
 
 def parse_callback(payload: dict) -> dict:

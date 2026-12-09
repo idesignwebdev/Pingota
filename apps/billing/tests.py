@@ -217,6 +217,36 @@ class HotspotHandoffTests(TestCase):
         self.assertContains(response, 'router-login").submit()')
         self.assertEqual(response["Cache-Control"], "no-store")
 
+    def test_connection_bridge_rejects_public_router_login_hosts(self):
+        payment = Payment.objects.create(
+            isp=self.isp,
+            package=self.package,
+            customer=self.customer,
+            reference="pg-safe-router-host",
+            amount=Decimal("10"),
+            status="paid",
+        )
+        grant = AccessGrant.objects.create(
+            isp=self.isp,
+            customer=self.customer,
+            package=self.package,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timezone.timedelta(minutes=60),
+        )
+        payment.grant = grant
+        payment.save(update_fields=["grant"])
+        self.client.get(
+            "/portal/demo-hotspot/?mac=A4:5E:60:1C:92:0B"
+            "&link-login-only=https://attacker.example/login"
+        )
+
+        handoff = self.client.get(f"/portal/demo-hotspot/status/{payment.reference}/")
+        path = handoff["Location"].split("/portal/demo-hotspot", 1)[1]
+        response = self.client.get(f"/portal/demo-hotspot{path}")
+
+        self.assertContains(response, 'action="http://192.168.88.1/login"')
+        self.assertNotContains(response, "attacker.example")
+
     def test_reopening_the_portal_with_a_pass_signs_the_device_in(self):
         AccessGrant.objects.create(
             isp=self.isp,
@@ -1178,6 +1208,20 @@ class PaystackCallbackTests(PaystackCase):
             f"/portal/{self.isp.slug}/status/{self.payment.reference}/",
             fetch_redirect_response=False,
         )
+
+    @mock.patch("apps.billing.paystack.httpx.get", side_effect=paystack.httpx.ConnectError("offline"))
+    def test_callback_network_error_still_returns_to_the_status_page(self, _get):
+        response = self.client.get(
+            f"/payments/callback/?reference={self.payment.reference}"
+        )
+
+        self.assertRedirects(
+            response,
+            f"/portal/{self.isp.slug}/status/{self.payment.reference}/",
+            fetch_redirect_response=False,
+        )
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, "pending")
 
     def test_unknown_reference_uses_the_branded_error(self):
         response = self.client.get("/payments/callback/?reference=does-not-exist")

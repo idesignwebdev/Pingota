@@ -309,12 +309,24 @@ def retry_pending_grants(limit: int = 20) -> int:
         state="active", revoked_reason="waiting for router", expires_at__gt=timezone.now()
     ).select_related("isp", "customer", "package", "router")[:limit]
     recovered = 0
+    unreachable_routers = set()
+    unavailable_isps = set()
     for grant in queued:
+        if grant.isp_id in unavailable_isps or grant.router_id in unreachable_routers:
+            continue
         try:
             activate_grant(grant)
             recovered += 1
         except ProvisioningDeferred:
-            break  # still unreachable; try again next tick
+            if grant.revoked_reason == "waiting for router":
+                if grant.router_id:
+                    # One failed router should not hold up paid guests on a
+                    # different router in the same ISP.
+                    unreachable_routers.add(grant.router_id)
+                else:
+                    unavailable_isps.add(grant.isp_id)
+            elif grant.revoked_reason == "network paused":
+                unavailable_isps.add(grant.isp_id)
     return recovered
 
 

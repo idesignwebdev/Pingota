@@ -6,6 +6,7 @@ JavaScript on the page is the status poller and the MAC capture.
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import secrets
@@ -37,6 +38,25 @@ def _safe_hotspot_url(raw: str) -> str:
         return ""
     parsed = urlparse(val)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return val
+
+
+def _safe_hotspot_login_url(raw: str) -> str:
+    """Accept only local IP login endpoints; never post hotspot credentials to a public host."""
+    val = _safe_hotspot_url(raw)
+    if not val:
+        return ""
+    parsed = urlparse(val)
+    if parsed.username or parsed.password:
+        return ""
+    try:
+        host = ipaddress.ip_address(parsed.hostname or "")
+    except ValueError:
+        return ""
+    shared_v4 = ipaddress.ip_network("100.64.0.0/10")
+    is_router_local = host.is_private or host.is_link_local or host in shared_v4
+    if not is_router_local or host.is_loopback or host.is_multicast or host.is_unspecified:
         return ""
     return val
 
@@ -136,7 +156,7 @@ def index(request, isp):
         request.session["portal_mac"] = mac
     # MikroTik hands these in from the hotspot login page; the status poller
     # needs them to sign the device in once the pass exists.
-    link_login_only = _safe_hotspot_url((request.GET.get("link-login-only") or "")[:200])
+    link_login_only = _safe_hotspot_login_url((request.GET.get("link-login-only") or "")[:200])
     if link_login_only:
         request.session["hotspot_link_login_only"] = link_login_only
         request.session["hotspot_link_orig"] = _safe_hotspot_url((request.GET.get("link-orig") or "")[:300])
@@ -769,7 +789,7 @@ def hotspot_connect(request, isp_slug, token: str):
     ):
         raise Http404
 
-    link = _safe_hotspot_url(request.session.get("hotspot_link_login_only", ""))
+    link = _safe_hotspot_login_url(request.session.get("hotspot_link_login_only", ""))
     if not link:
         link = "http://192.168.88.1/login"
     mac = grant.customer.mac_address
