@@ -6,10 +6,10 @@
     <details class="nav-disclosure" open>
       <summary class="nav-toggle">Menu</summary>
       <nav class="site-nav" aria-label="Main">
-        <a href="/#platform" {% if request.path=="/" %}aria-current="page" {% endif %}>Platform</a>
+        <a href="/#platform" {% if request.path == '/' %}aria-current="page" {% endif %}>Platform</a>
         <a href="/#network">Features</a>
-        <a href="/pricing/" {% if request.path=="/pricing/" %}aria-current="page" {% endif %}>Pricing</a>
-        <a href="/docs/" {% if request.path=="/docs/" %}aria-current="page" {% endif %}>Docs</a>
+        <a href="/pricing/" {% if request.path == '/pricing/' %}aria-current="page" {% endif %}>Pricing</a>
+        <a href="/docs/" {% if request.path == '/docs/' %}aria-current="page" {% endif %}>Docs</a>
       </nav>
     </details>
     <div class="site-header__actions">
