@@ -4,7 +4,12 @@ from django.urls import include, path, reverse_lazy
 from django.views.generic import RedirectView, TemplateView
 
 from apps.web import marketing_views, onboarding_views, signup_views
-from apps.web.auth_views import PanelLoginView, PanelLogoutView
+from apps.web.auth_views import (
+    PanelLoginView,
+    PanelLogoutView,
+    password_reset,
+    password_reset_confirm,
+)
 
 admin.site.site_header = "Pingota"
 admin.site.site_title = "Pingota admin"
@@ -34,6 +39,12 @@ urlpatterns = [
     path("portal/", include("apps.web.portal_urls")),
     # Operator panel
     path("admin/login/", PanelLoginView.as_view(), name="login"),
+    path("admin/password-reset/", password_reset, name="password_reset"),
+    path(
+        "admin/password-reset/<str:uidb64>/<str:token>/",
+        password_reset_confirm,
+        name="password_reset_confirm",
+    ),
 
     path("admin/logout/", PanelLogoutView.as_view(), name="logout"),
     path(
