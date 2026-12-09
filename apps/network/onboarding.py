@@ -150,7 +150,11 @@ def install_script(router) -> str:
 /ip hotspot/remove [find name="pingota-hs"]
 /ip hotspot/remove [find interface="{router.hotspot_interface}"]
 /ip hotspot/profile/remove [find name="pingota"]
-/ip hotspot/profile/add name="pingota" login-by=mac,cookie,http-chap,http-pap html-directory=hotspot
+/certificate/remove [find name="pingota-hs-cert"]
+/certificate/add name="pingota-hs-cert" common-name="192.168.88.1" key-usage=digital-signature,key-encipherment,tls-server
+/certificate/sign pingota-hs-cert
+/certificate/set [find name="pingota-hs-cert"] trusted=yes
+/ip hotspot/profile/add name="pingota" login-by=mac,cookie,http-chap,http-pap,https ssl-certificate=pingota-hs-cert html-directory=hotspot
 /ip hotspot/add name="pingota-hs" interface="{router.hotspot_interface}" profile="pingota" disabled=no
 /ip hotspot/walled-garden/remove [find dst-host="{panel_host}"]
 /ip hotspot/walled-garden/remove [find dst-host="*.paystack.com"]

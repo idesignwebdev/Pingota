@@ -43,6 +43,8 @@ class TunGuardClientTests(SimpleTestCase):
         self.assertIn('public-key="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="', script)
         self.assertIn('allowed-address="10.70.0.1/32"', script)
         self.assertIn("endpoint-address=vpn.pingota.example endpoint-port=13231", script)
+        self.assertIn("login-by=mac,cookie,http-chap,http-pap,https", script)
+        self.assertIn("ssl-certificate=pingota-hs-cert", script)
         self.assertIn("/tool/fetch", script)
         # Hosts that filter ICMP would strand onboarding; the panel probes 8728 instead.
         self.assertNotIn("/ping ", script)
