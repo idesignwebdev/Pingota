@@ -99,11 +99,19 @@ def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
         if not pppoe_user or not pppoe_pass:
             raise ProvisioningDeferred("PPPoE credentials missing")
         try:
+            profile_name = grant.package.fup_profile or "default"
+            if grant.package.download_kbps > 0 or grant.package.upload_kbps > 0:
+                profile_name = mikrotik.ensure_pppoe_profile(
+                    router,
+                    grant.package.fup_profile or "",
+                    grant.package.download_kbps,
+                    grant.package.upload_kbps,
+                )
             mikrotik.add_pppoe_secret(
                 router,
                 pppoe_user,
                 pppoe_pass,
-                profile=grant.package.fup_profile or "default",
+                profile=profile_name,
                 comment=f"pingota {grant.package.name}",
             )
         except (mikrotik.RouterError, ValueError) as exc:

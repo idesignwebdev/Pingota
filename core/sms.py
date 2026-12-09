@@ -21,7 +21,37 @@ def send_sms(phone: str, message: str, *, isp=None) -> tuple[bool, str]:
     at_username = os.environ.get("AT_USERNAME", "").strip()
     at_api_key = os.environ.get("AT_API_KEY", "").strip()
     at_sender = os.environ.get("AT_SENDER_ID", "").strip()
+    zt_userid = os.environ.get("ZETTATEL_USERID", "").strip()
+    zt_password = os.environ.get("ZETTATEL_PASSWORD", "").strip()
+    zt_apikey = os.environ.get("ZETTATEL_API_KEY", "").strip()
+    zt_sender = os.environ.get("ZETTATEL_SENDER_ID", "ZETTATEL").strip()
     webhook_url = os.environ.get("SMS_WEBHOOK_URL", "").strip()
+
+    if zt_userid and (zt_password or zt_apikey):
+        try:
+            payload = {
+                "userid": zt_userid,
+                "sendMethod": "quick",
+                "mobile": clean_phone,
+                "msg": text,
+                "senderid": zt_sender,
+                "msgType": "text",
+                "duplicatecheck": "true",
+                "output": "json",
+            }
+            if zt_apikey:
+                payload["apikey"] = zt_apikey
+            else:
+                payload["password"] = zt_password
+            with httpx.Client(timeout=8.0) as client:
+                resp = client.post("https://portal.zettatel.com/SMSApi/send", data=payload)
+            if resp.status_code < 400:
+                return True, f"SMS sent via Zettatel to {clean_phone}"
+            log.warning("Zettatel SMS failed: HTTP %s %s", resp.status_code, resp.text[:200])
+            return False, f"Zettatel returned HTTP {resp.status_code}"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Zettatel SMS error: %s", exc)
+            return False, str(exc)[:160]
 
     if at_username and at_api_key:
         try:

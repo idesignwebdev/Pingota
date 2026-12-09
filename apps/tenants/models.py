@@ -439,6 +439,7 @@ class RouterAction(UUIDModel):
         ("reboot", "Reboot router"),
         ("suspend", "Suspend router"),
         ("unsuspend", "Unsuspend router"),
+        ("refetch_login", "Refetch portal login.html"),
         ("config_push", "Push config template"),
         ("config_rollback", "Rollback config"),
     ]

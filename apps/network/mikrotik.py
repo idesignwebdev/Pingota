@@ -383,6 +383,31 @@ def pppoe_usernames(router) -> set[str]:
     return {row.get("name", "") for row in rows if row.get("name")}
 
 
+def ensure_pppoe_profile(router, name: str = "", download_kbps: int = 0, upload_kbps: int = 0) -> str:
+    """Create or update a /ppp/profile with rate-limit={upload}k/{download}k."""
+    dl = max(0, int(download_kbps or 0))
+    ul = max(0, int(upload_kbps or 0))
+    if dl == 0 and ul == 0:
+        return _safe(name or "default", field="profile")
+
+    profile_name = _safe(name, field="profile") if name else f"pingota-{dl}k-{ul}k"
+    rate_limit = f"{ul}k/{dl}k"
+    with RouterConnection(router) as api:
+        existing = api.command("/ppp/profile/print", **{"?name": profile_name})
+        if existing and existing[0].get(".id"):
+            api.command(
+                "/ppp/profile/set",
+                **{".id": existing[0][".id"], "rate-limit": rate_limit},
+            )
+        else:
+            api.command(
+                "/ppp/profile/add",
+                name=profile_name,
+                **{"rate-limit": rate_limit},
+            )
+    return profile_name
+
+
 def add_pppoe_secret(
     router, username: str, password: str, profile: str = "default", comment: str = ""
 ) -> RouterResult:
@@ -691,6 +716,32 @@ def reboot_router(router) -> RouterResult:
     with RouterConnection(router) as api:
         api.command("/system/reboot")
     return RouterResult(ok=True, message="Reboot command accepted by router")
+
+
+def refetch_portal_login(router) -> RouterResult:
+    """Re-fetch hotspot/login.html from Pingota onto the router via /tool/fetch."""
+    from django.conf import settings
+
+    base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        raise ValueError("PUBLIC_BASE_URL must be an http(s) URL to fetch login.html")
+    url = f"{base}/portal/{router.isp.slug}/hotspot/login.html"
+    mode = "https" if url.startswith("https://") else "http"
+
+    with RouterConnection(router) as api:
+        profiles = api.command("/ip/hotspot/profile/print")
+        html_dir = "hotspot"
+        for p in profiles:
+            if p.get("html-directory"):
+                html_dir = str(p["html-directory"]).strip("/") or "hotspot"
+                break
+        api.command(
+            "/tool/fetch",
+            url=url,
+            mode=mode,
+            **{"dst-path": f"{html_dir}/login.html"},
+        )
+    return RouterResult(ok=True, message=f"Refetched {html_dir}/login.html")
 
 
 def add_walled_garden_host(router, host: str) -> RouterResult:

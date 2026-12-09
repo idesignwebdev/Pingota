@@ -337,3 +337,34 @@ class SupportChatTests(TestCase):
         )
         self.assertEqual(r3.status_code, 302)
         self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="support.check_mpesa").exists())
+
+    def test_pppoe_profile_sync_refetch_and_zettatel_sms(self):
+        from core.sms import send_sms
+
+        isp = Isp.objects.create(name="FiberNet", slug="fibernet", status="active")
+        owner = _make_operator(isp, "fiberowner", "owner")
+        router = Router.objects.create(isp=isp, name="OLT-1", host="10.70.0.20", status="connected")
+
+        # 1. Auto PPPoE profile sync
+        with patch("apps.network.mikrotik.RouterConnection") as mock_conn:
+            api = mock_conn.return_value.__enter__.return_value
+            api.command.return_value = []
+            prof = mikrotik.ensure_pppoe_profile(router, "", download_kbps=10240, upload_kbps=5120)
+            self.assertEqual(prof, "pingota-10240k-5120k")
+            api.command.assert_any_call(
+                "/ppp/profile/add", name="pingota-10240k-5120k", **{"rate-limit": "5120k/10240k"}
+            )
+
+        # 2. Refetch login.html action
+        with patch("apps.network.mikrotik.refetch_portal_login", return_value=mikrotik.RouterResult(ok=True, message="Refetched hotspot/login.html")):
+            act = dispatch_router_action(isp, router, owner, "refetch_login", background=False)
+            self.assertEqual(act.status, "success")
+            self.assertIn("Refetched", act.result_message)
+
+        # 3. Zettatel SMS delivery
+        with patch.dict("os.environ", {"ZETTATEL_USERID": "u1", "ZETTATEL_API_KEY": "k1", "ZETTATEL_SENDER_ID": "PINGOTA"}), \
+             patch("core.sms.httpx.Client") as mock_client:
+            mock_client.return_value.__enter__.return_value.post.return_value.status_code = 200
+            ok, msg = send_sms("254712345678", "Test Zettatel", isp=isp)
+            self.assertTrue(ok)
+            self.assertIn("Zettatel", msg)
