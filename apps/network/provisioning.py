@@ -14,10 +14,12 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
+from django.db import IntegrityError
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.network import mikrotik
-from apps.network.models import AccessGrant, Customer, SessionEvent
+from apps.network.models import AccessGrant, Customer, GrantDevice, SessionEvent
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +67,14 @@ def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
         raise ProvisioningDeferred("No router configured")
 
     grant.router = router
+    if grant.service_type != "pppoe" and grant.package.service_type != "pppoe":
+        try:
+            _trim_grant_devices(grant)
+        except ProvisioningDeferred as exc:
+            grant.revoked_reason = "waiting for router"
+            grant.save(update_fields=["router", "revoked_reason"])
+            _log(grant.isp, "router_error", f"{router.name}: {exc}", "error", grant, router)
+            raise
     now = timezone.now()
     is_extension = bool(
         extend
@@ -117,14 +127,18 @@ def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
         _log(grant.isp, "connected", f"PPPoE {pppoe_user} · {grant.package.name}", grant=grant, router=router)
         return grant
 
+    device_macs = [grant.customer.mac_address] + list(
+        GrantDevice.objects.filter(grant=grant).order_by("created_at").values_list("mac_address", flat=True)
+    )
     try:
-        mikrotik.add_hotspot_user(
-            router,
-            grant.customer.mac_address,
-            profile=router.hotspot_profile,
-            minutes=router_minutes,
-            comment=f"pingota {grant.package.name}",
-        )
+        for device_mac in device_macs:
+            mikrotik.add_hotspot_user(
+                router,
+                device_mac,
+                profile=router.hotspot_profile,
+                minutes=router_minutes,
+                comment=f"pingota {grant.package.name}",
+            )
     except (mikrotik.RouterError, ValueError) as exc:
         # Stays ``active`` with the queued marker so the sweeper picks it up;
         # the customer has paid and must get access once the router returns.
@@ -200,7 +214,9 @@ def open_pppoe_grant(
     )
 
 
-def open_grant(isp, mac: str, package, router=None, phone: str = "") -> AccessGrant:
+def open_grant(
+    isp, mac: str, package, router=None, phone: str = "", *, claim_pending: bool = False
+) -> AccessGrant:
     """Create the grant row for a paid package. Caller activates it."""
     mac = mikrotik.normalise_mac(mac)
     customer, _ = Customer.objects.get_or_create(isp=isp, mac_address=mac, defaults={"phone": phone})
@@ -210,7 +226,14 @@ def open_grant(isp, mac: str, package, router=None, phone: str = "") -> AccessGr
 
     now = timezone.now()
     existing = (
-        AccessGrant.objects.filter(isp=isp, customer=customer, state="active", expires_at__gt=now)
+        AccessGrant.objects.filter(
+            Q(customer=customer) | Q(devices__mac_address=mac),
+            isp=isp,
+            state="active",
+            expires_at__gt=now,
+        )
+        .exclude(revoked_reason="voucher claim pending")
+        .distinct()
         .order_by("-expires_at")
         .first()
     )
@@ -232,7 +255,96 @@ def open_grant(isp, mac: str, package, router=None, phone: str = "") -> AccessGr
         # ``now``: the sweeper would expire a queued grant before it ever got
         # its retry, so a guest whose router was briefly down lost the pass.
         expires_at=now + timedelta(minutes=package.duration_minutes),
+        revoked_reason="voucher claim pending" if claim_pending else "",
     )
+
+
+def assign_grant_device(grant: AccessGrant, mac: str, phone: str = "") -> Customer:
+    """Assign a MAC to a live hotspot pass, keeping its simultaneous device cap.
+
+    Re-entering on an already assigned MAC is idempotent. When a full pass is
+    used on another MAC, the oldest secondary slot is replaced, which supports
+    private-address rotation and device replacement without expanding the cap.
+    """
+    from django.db.models import F
+
+    mac = mikrotik.normalise_mac(mac)
+    if grant.service_type == "pppoe" or grant.package.service_type == "pppoe":
+        raise ValueError("Device assignment is only available for hotspot passes")
+    if grant.customer.mac_address == mac:
+        return grant.customer
+    existing = GrantDevice.objects.filter(grant=grant, mac_address=mac).select_related("customer").first()
+    if existing:
+        return existing.customer
+
+    limit = max(1, int(grant.package.device_limit or 1))
+    if grant.device_count >= limit:
+        oldest = GrantDevice.objects.filter(grant=grant).order_by("created_at").first()
+        if oldest:
+            if grant.router:
+                try:
+                    mikrotik.remove_access(grant.router, oldest.mac_address)
+                except (mikrotik.RouterError, ValueError) as exc:
+                    log.warning("could not remove replaced device %s for grant %s: %s", oldest.mac_address, grant.pk, exc)
+                    raise ProvisioningDeferred("The router is temporarily unavailable; retry this device") from exc
+            removed, _ = GrantDevice.objects.filter(pk=oldest.pk).delete()
+            if removed:
+                AccessGrant.objects.filter(pk=grant.pk, device_count__gt=1).update(device_count=F("device_count") - 1)
+                grant.device_count = max(1, grant.device_count - 1)
+        else:
+            # Limit one preserves the established device-swap behavior.
+            old_mac = grant.customer.mac_address
+            if grant.router:
+                try:
+                    mikrotik.remove_access(grant.router, old_mac)
+                except (mikrotik.RouterError, ValueError) as exc:
+                    log.warning("could not remove replaced device %s for grant %s: %s", old_mac, grant.pk, exc)
+                    raise ProvisioningDeferred("The router is temporarily unavailable; retry this device") from exc
+            customer, _ = Customer.objects.get_or_create(isp=grant.isp, mac_address=mac, defaults={"phone": phone})
+            grant.customer = customer
+            grant.save(update_fields=["customer"])
+            return customer
+
+    # The conditional increment is atomic on the grant row, so simultaneous
+    # claims cannot exceed the configured cap. A unique index deduplicates MACs.
+    reserved = AccessGrant.objects.filter(pk=grant.pk, device_count__lt=limit).update(device_count=F("device_count") + 1)
+    if not reserved:
+        # Another request took the last slot. Re-read and use the safe replacement path.
+        grant.refresh_from_db()
+        if grant.device_count >= limit:
+            return assign_grant_device(grant, mac, phone)
+        raise ValueError("Could not reserve a device slot; please retry")
+    customer, _ = Customer.objects.get_or_create(isp=grant.isp, mac_address=mac, defaults={"phone": phone})
+    try:
+        GrantDevice.objects.create(grant=grant, customer=customer, mac_address=mac)
+    except IntegrityError:
+        AccessGrant.objects.filter(pk=grant.pk, device_count__gt=1).update(device_count=F("device_count") - 1)
+        existing = GrantDevice.objects.filter(grant=grant, mac_address=mac).select_related("customer").first()
+        if existing:
+            return existing.customer
+        raise
+    except Exception:
+        AccessGrant.objects.filter(pk=grant.pk, device_count__gt=1).update(device_count=F("device_count") - 1)
+        raise
+    grant.device_count += 1
+    return customer
+
+
+def _trim_grant_devices(grant: AccessGrant) -> None:
+    """Apply a reduced package device limit before granting router access."""
+    limit = max(1, int(grant.package.device_limit or 1))
+    devices = list(GrantDevice.objects.filter(grant=grant).order_by("created_at"))
+    remove = devices[max(0, limit - 1):]
+    for device in remove:
+        try:
+            mikrotik.remove_access(grant.router, device.mac_address)
+        except (mikrotik.RouterError, ValueError) as exc:
+            raise ProvisioningDeferred("Could not apply the device limit; retry when the router is online") from exc
+        device.delete()
+    actual_count = 1 + len(devices) - len(remove)
+    if grant.device_count != actual_count:
+        grant.device_count = actual_count
+        grant.save(update_fields=["device_count"])
 
 
 def revoke_grant(grant: AccessGrant, reason: str, *, keep_row: bool = True) -> None:
@@ -244,7 +356,11 @@ def revoke_grant(grant: AccessGrant, reason: str, *, keep_row: bool = True) -> N
                 if pppoe_user:
                     mikrotik.remove_pppoe_secret(grant.router, pppoe_user)
             else:
-                mikrotik.remove_access(grant.router, grant.customer.mac_address)
+                macs = [grant.customer.mac_address] + list(
+                    GrantDevice.objects.filter(grant=grant).values_list("mac_address", flat=True)
+                )
+                for mac in macs:
+                    mikrotik.remove_access(grant.router, mac)
         except (mikrotik.RouterError, ValueError) as exc:
             _log(grant.isp, "router_error", f"{grant.router.name}: {exc}", "error", grant, grant.router)
             # The router-side timer still expires on its own, so do not block
@@ -346,7 +462,7 @@ def restore_missing_grants(limit_routers: int = 20) -> int:
                 state="active",
                 expires_at__gt=now,
             )
-            .exclude(revoked_reason="waiting for router")
+            .exclude(revoked_reason__in=["waiting for router", "voucher claim pending"])
             .select_related("customer", "package")[:200]
         )
         if not live_grants:
@@ -357,25 +473,33 @@ def restore_missing_grants(limit_routers: int = 20) -> int:
             try:
                 present = mikrotik.hotspot_usernames(router)
                 for grant in hotspot_live:
-                    username = grant.hotspot_username or mikrotik.hotspot_user_name(grant.customer.mac_address)
-                    if username in present:
+                    try:
+                        _trim_grant_devices(grant)
+                    except ProvisioningDeferred as exc:
+                        log.warning("device-limit sync failed for grant %s on %s: %s", grant.pk, router.name, exc)
                         continue
                     minutes_left = max(1, int((grant.expires_at - now).total_seconds() // 60))
-                    mikrotik.add_hotspot_user(
-                        router,
-                        grant.customer.mac_address,
-                        profile=router.hotspot_profile,
-                        minutes=minutes_left,
-                        comment=f"pingota {grant.package.name}",
+                    macs = [grant.customer.mac_address] + list(
+                        GrantDevice.objects.filter(grant=grant).values_list("mac_address", flat=True)
                     )
-                    restored += 1
-                    _log(
-                        grant.isp,
-                        "connected",
-                        f"Restored {grant.customer.mac_address} after router sync ({minutes_left}m left)",
-                        grant=grant,
-                        router=router,
-                    )
+                    for mac in macs:
+                        if mikrotik.hotspot_user_name(mac) in present:
+                            continue
+                        mikrotik.add_hotspot_user(
+                            router,
+                            mac,
+                            profile=router.hotspot_profile,
+                            minutes=minutes_left,
+                            comment=f"pingota {grant.package.name}",
+                        )
+                        restored += 1
+                        _log(
+                            grant.isp,
+                            "connected",
+                            f"Restored {mac} after router sync ({minutes_left}m left)",
+                            grant=grant,
+                            router=router,
+                        )
             except (mikrotik.RouterError, ValueError, OSError) as exc:
                 log.warning("restore hotspot grant failed on %s: %s", router, exc)
         if pppoe_live:

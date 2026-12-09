@@ -10,11 +10,12 @@ import json
 import logging
 import re
 from datetime import datetime, time, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
@@ -30,6 +31,26 @@ from apps.network.models import AccessGrant, Customer, Package, RouterMetric, Se
 from apps.network.provisioning import revoke_grant
 
 log = logging.getLogger(__name__)
+
+
+def _paginate(request, queryset, per_page=50):
+    paginator = Paginator(queryset, per_page)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    params = request.GET.copy()
+    params.pop("page", None)
+
+    def page_url(number):
+        query = params.copy()
+        query["page"] = number
+        return f"?{query.urlencode()}"
+
+    return page_obj, {
+        "page": page_obj.number,
+        "pages": paginator.num_pages,
+        "total": paginator.count,
+        "previous_url": page_url(page_obj.previous_page_number()) if page_obj.has_previous() else "",
+        "next_url": page_url(page_obj.next_page_number()) if page_obj.has_next() else "",
+    }
 
 
 #: Higher roles include the permissions of the roles below them.
@@ -304,7 +325,8 @@ def customers(request):
 
     now = timezone.now()
     rows = []
-    for customer in qs.order_by("-last_seen")[:100]:
+    page_obj, pagination = _paginate(request, qs.order_by("-last_seen", "id"), 50)
+    for customer in page_obj.object_list:
         grant = (
             AccessGrant.objects.filter(customer=customer, state="active", expires_at__gt=now)
             .select_related("package", "router")
@@ -345,6 +367,7 @@ def customers(request):
             "rows": rows,
             "q": query,
             "matching_payments": matching_payments,
+            "pagination": pagination,
         },
     )
 
@@ -355,7 +378,8 @@ def pppoe_list(request):
     now = timezone.now()
     subs = Customer.objects.filter(isp=isp).exclude(pppoe_username="").order_by("pppoe_username")
     rows = []
-    for sub in subs[:200]:
+    page_obj, pagination = _paginate(request, subs, 50)
+    for sub in page_obj.object_list:
         grant = (
             AccessGrant.objects.filter(customer=sub, service_type="pppoe", state="active", expires_at__gt=now)
             .select_related("package", "router")
@@ -375,6 +399,7 @@ def pppoe_list(request):
             "active_nav": "pppoe",
             "isp": isp,
             "rows": rows,
+            "pagination": pagination,
             "pppoe_packages": isp.packages.filter(service_type="pppoe", is_active=True),
             "routers": isp.routers.filter(enabled=True),
         },
@@ -424,26 +449,43 @@ def package_form(request, package_id=None):
     if request.method == "POST":
         data = request.POST
         instance = package or Package(isp=isp)
-        instance.name = (data.get("name") or "").strip()[:80]
-        svc = data.get("service_type", "hotspot")
-        instance.service_type = svc if svc in {"hotspot", "pppoe"} else "hotspot"
-        instance.kind = data.get("kind", "hourly")
-        instance.price = Decimal(data.get("price") or "0")
-        units = data.get("duration_units", "hours")
-        value = int(data.get("duration_value") or "0")
-        instance.duration_minutes = value * {"minutes": 1, "hours": 60, "days": 1440}[units]
-        instance.download_kbps = int(data.get("download_kbps") or 0)
-        instance.upload_kbps = int(data.get("upload_kbps") or 0)
-        instance.device_limit = int(data.get("device_limit") or 1)
-        instance.is_active = data.get("is_active") == "on"
-        if not package:
-            instance.sort_order = (isp.packages.count() + 1) * 10
-        cap = (data.get("data_cap_mb") or "").strip()
-        instance.data_cap_mb = int(cap) if cap and int(cap) > 0 else None
-        instance.fup_action = data.get("fup_action") or "throttle"
-        instance.fup_download_kbps = int(data.get("fup_download_kbps") or 256)
-        instance.fup_upload_kbps = max(64, instance.fup_download_kbps // 2)
-        instance.fup_profile = (data.get("fup_profile") or "").strip()[:60]
+        pppoe_device_limit_error = False
+        try:
+            instance.name = (data.get("name") or "").strip()[:80]
+            svc = data.get("service_type", "hotspot")
+            instance.service_type = svc if svc in {"hotspot", "pppoe"} else "hotspot"
+            instance.kind = data.get("kind", "hourly")
+            instance.price = Decimal(data.get("price") or "0")
+            units = data.get("duration_units", "hours")
+            value = int(data.get("duration_value") or "0")
+            instance.duration_minutes = value * {"minutes": 1, "hours": 60, "days": 1440}[units]
+            instance.download_kbps = int(data.get("download_kbps") or 0)
+            instance.upload_kbps = int(data.get("upload_kbps") or 0)
+            instance.device_limit = int(data.get("device_limit") or 1)
+            if not 1 <= instance.device_limit <= 20:
+                raise ValueError("device limit outside supported range")
+            if instance.service_type == "pppoe" and instance.device_limit != 1:
+                pppoe_device_limit_error = True
+                raise ValueError("PPPoE device limit is not configurable")
+            instance.is_active = data.get("is_active") == "on"
+            if not package:
+                instance.sort_order = (isp.packages.count() + 1) * 10
+            cap = (data.get("data_cap_mb") or "").strip()
+            instance.data_cap_mb = int(cap) if cap and int(cap) > 0 else None
+            instance.fup_action = data.get("fup_action") or "throttle"
+            instance.fup_download_kbps = int(data.get("fup_download_kbps") or 256)
+            instance.fup_upload_kbps = max(64, instance.fup_download_kbps // 2)
+            instance.fup_profile = (data.get("fup_profile") or "").strip()[:60]
+            if not instance.price.is_finite():
+                raise InvalidOperation
+        except (InvalidOperation, ValueError, KeyError, TypeError):
+            message = "Check the price, duration, speed, device limit and data allowance values and try again."
+            if pppoe_device_limit_error:
+                message = "PPPoE accounts are limited to one login device. Set the device limit to 1."
+            messages.error(request, message)
+            if package:
+                return redirect("panel:package_edit", package_id=package.id)
+            return redirect("panel:package_add")
         if not instance.name or instance.duration_minutes <= 0:
             messages.error(request, "Give the package a name and a duration longer than zero.")
         else:
@@ -510,7 +552,8 @@ def revenue(request):
             | Q(customer__mac_address__icontains=q)
             | Q(customer__phone__icontains=q)
         )
-    payments = payments_qs[:50]
+    page_obj, pagination = _paginate(request, payments_qs, 50)
+    payments = page_obj.object_list
     since_30d = timezone.now() - timedelta(days=30)
     paid_30d = isp.payments.filter(status="paid", paid_at__gte=since_30d)
     own_total = paid_30d.filter(settlement_rail="isp").aggregate(total=Sum("amount"))["total"] or Decimal("0")
@@ -534,6 +577,7 @@ def revenue(request):
             "platform_total": platform_total,
             "bill": bill,
             "payments": payments,
+            "pagination": pagination,
             "q": q,
         },
     )

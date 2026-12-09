@@ -78,7 +78,8 @@
 
         <div>
           <label for="device_limit">Devices per purchase</label>
-          <input id="device_limit" name="device_limit" type="number" min="1" value="{{ package.device_limit|default:1 }}">
+          <input id="device_limit" name="device_limit" type="number" min="1" max="20" value="{{ package.device_limit|default:1 }}">
+          <p class="help">Hotspot guests can enter their support code on another device. At the limit, a new device replaces the oldest secondary device. PPPoE accounts use one router login.</p>
         </div>
 
         <fieldset style="border:1px solid var(--line); border-radius:10px; padding:14px">

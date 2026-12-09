@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core import signing
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -141,9 +142,14 @@ def _live_grant(isp: Isp, mac: str):
         return None
     return (
         AccessGrant.objects.filter(
-            isp=isp, customer__mac_address=mac, state="active", expires_at__gt=timezone.now()
+            Q(customer__mac_address=mac) | Q(devices__mac_address=mac),
+            isp=isp,
+            state="active",
+            expires_at__gt=timezone.now(),
         )
         .exclude(revoked_reason="waiting for router")
+        .exclude(revoked_reason="voucher claim pending")
+        .distinct()
         .select_related("package")
         .first()
     )
@@ -540,7 +546,7 @@ def reconcile(request, isp):
     from apps.billing.views import _apply_verification
     from apps.network import mikrotik
     from apps.network.models import Customer
-    from apps.network.provisioning import activate_grant, open_grant
+    from apps.network.provisioning import ProvisioningDeferred, activate_grant, assign_grant_device, open_grant
     from apps.network.vouchers import VoucherError, redeem
 
     # 1. Search Payment by exact reference, mpesa_receipt, or provider_reference (no substring icontains).
@@ -606,14 +612,16 @@ def reconcile(request, isp):
                 payment.customer = customer
                 payment.save(update_fields=["grant", "customer"])
             elif grant.customer.mac_address != mac:
-                old_mac = grant.customer.mac_address
-                if grant.router:
-                    try:
-                        mikrotik.remove_access(grant.router, old_mac)
-                    except (mikrotik.RouterError, ValueError):
-                        pass
-                grant.customer = customer
-                grant.save(update_fields=["customer"])
+                try:
+                    assign_grant_device(grant, mac, phone=payment.phone)
+                except (ValueError, ProvisioningDeferred, mikrotik.RouterError) as exc:
+                    log.warning("could not assign paid pass to device: %s", exc)
+                    return render(
+                        request,
+                        "portal/error.html",
+                        {"isp": isp, "message": "Payment is confirmed, but the router could not switch this pass to your device yet. Wait a moment, then enter the transaction code again."},
+                        status=200,
+                    )
 
             try:
                 activate_grant(grant)
@@ -654,16 +662,16 @@ def reconcile(request, isp):
     )
     if grant:
         if grant.is_live:
-            if grant.customer.mac_address != mac:
-                old_mac = grant.customer.mac_address
-                if grant.router:
-                    try:
-                        mikrotik.remove_access(grant.router, old_mac)
-                    except (mikrotik.RouterError, ValueError):
-                        pass
-                customer, _ = Customer.objects.get_or_create(isp=isp, mac_address=mac)
-                grant.customer = customer
-                grant.save(update_fields=["customer"])
+            try:
+                assign_grant_device(grant, mac)
+            except (ValueError, ProvisioningDeferred, mikrotik.RouterError) as exc:
+                log.warning("support-code device assignment failed: %s", exc)
+                return render(
+                    request,
+                    "portal/error.html",
+                    {"isp": isp, "message": "We could not move this pass to your device. Please try again or contact the network operator."},
+                    status=400,
+                )
             try:
                 activate_grant(grant)
             except Exception as exc:
@@ -784,7 +792,7 @@ def hotspot_connect(request, isp_slug, token: str):
     if not (
         grant.state == "active"
         and grant.seconds_left > 0
-        and grant.revoked_reason != "waiting for router"
+        and grant.revoked_reason not in {"waiting for router", "voucher claim pending"}
         and grant.service_type != "pppoe"
     ):
         raise Http404
@@ -792,8 +800,11 @@ def hotspot_connect(request, isp_slug, token: str):
     link = _safe_hotspot_login_url(request.session.get("hotspot_link_login_only", ""))
     if not link:
         link = "http://192.168.88.1/login"
-    mac = grant.customer.mac_address
+    mac = request.session.get("portal_mac", "") or grant.customer.mac_address
     try:
+        mac = normalise_mac(mac)
+        if mac != grant.customer.mac_address and not grant.devices.filter(mac_address=mac).exists():
+            raise Http404
         username = hotspot_user_name(mac)
         password = normalise_mac(mac).replace(":", "")
     except ValueError:
@@ -847,7 +858,10 @@ def my_pass(request, isp):
     mac = mac_from_request(request)
     grant = _live_grant(isp, mac)
     recent = (
-        AccessGrant.objects.filter(isp=isp, customer__mac_address=mac).select_related("package")[:10]
+        AccessGrant.objects.filter(isp=isp)
+        .filter(Q(customer__mac_address=mac) | Q(devices__mac_address=mac))
+        .distinct()
+        .select_related("package")[:10]
         if mac
         else []
     )

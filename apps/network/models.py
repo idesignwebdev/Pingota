@@ -106,6 +106,7 @@ class AccessGrant(UUIDModel):
     hotspot_username = models.CharField(max_length=60, blank=True)
     pppoe_username = models.CharField(max_length=60, blank=True, db_index=True)
     support_code = models.CharField(max_length=24, blank=True, db_index=True)
+    device_count = models.PositiveIntegerField(default=1, help_text="Hotspot devices currently assigned to this pass")
     state = models.CharField(max_length=10, choices=STATE, default="active")
     started_at = models.DateTimeField()
     expires_at = models.DateTimeField(db_index=True)
@@ -166,6 +167,22 @@ class AccessGrant(UUIDModel):
         return f"{minutes}m"
 
 
+class GrantDevice(UUIDModel):
+    """Additional hotspot MACs assigned to a pass; the grant customer is slot one."""
+
+    grant = models.ForeignKey(AccessGrant, on_delete=models.CASCADE, related_name="devices")
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="grant_devices")
+    mac_address = models.CharField(max_length=17)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("grant", "mac_address")]
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.mac_address} · {self.grant_id}"
+
+
 class SessionEvent(UUIDModel):
     """Audit trail the dashboard and monitoring views read."""
 
@@ -222,18 +239,19 @@ class Voucher(UUIDModel):
     reusing the same pass.
     """
 
-    STATE = [("unused", "Unused"), ("redeemed", "Redeemed"), ("void", "Void")]
+    STATE = [("unused", "Unused"), ("redeeming", "Redeeming"), ("redeemed", "Redeemed"), ("void", "Void")]
 
     isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="vouchers")
     code = models.CharField(max_length=24, db_index=True)
     package = models.ForeignKey(Package, on_delete=models.PROTECT, related_name="vouchers")
     batch = models.CharField(max_length=40, blank=True, help_text="Label such as 'Market gate · Oct'")
-    state = models.CharField(max_length=8, choices=STATE, default="unused")
+    state = models.CharField(max_length=10, choices=STATE, default="unused")
     expires_on = models.DateField(null=True, blank=True, help_text="Unredeemed codes stop working after this date")
     redeemed_by = models.ForeignKey(
         Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="vouchers_used"
     )
     redeemed_at = models.DateTimeField(null=True, blank=True)
+    redeeming_at = models.DateTimeField(null=True, blank=True)
     grant = models.ForeignKey(
         "network.AccessGrant", on_delete=models.SET_NULL, null=True, blank=True, related_name="vouchers"
     )

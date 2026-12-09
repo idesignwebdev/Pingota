@@ -13,6 +13,7 @@
     <div class="pass__row"><span>Pass</span><span>{{ grant.package.name }}</span></div>
     <div class="pass__row"><span>Time left</span><span>{{ grant.time_left_label }}</span></div>
     <div class="pass__row"><span>Ends</span><span>{{ grant.expires_at|date:"d M, H:i" }}</span></div>
+    <div class="pass__row"><span>Devices</span><span>{{ grant.device_count }} of {{ grant.package.device_limit }}</span></div>
     <div class="pass__row"><span>Support code</span><span class="mono" style="font-weight:600">{{ grant.display_support_code }}</span></div>
   </div>
 

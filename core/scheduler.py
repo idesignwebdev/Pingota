@@ -33,6 +33,7 @@ _singleton_handle = None
 #: A router that just timed out should not be retried every tick: each attempt
 #: costs a full connect timeout and starves the other routers of time.
 _backoff: dict[str, float] = {}
+_last_webhook_prune = 0.0
 BACKOFF_BASE = 30.0
 BACKOFF_MAX = 900.0
 _failures: dict[str, int] = {}
@@ -78,7 +79,15 @@ def tick() -> dict:
         revoke_suspended_grants,
     )
 
-    result = {"expired": 0, "suspended": 0, "recovered": 0, "restored": 0, "routers": 0}
+    result = {
+        "expired": 0,
+        "suspended": 0,
+        "recovered": 0,
+        "restored": 0,
+        "routers": 0,
+        "webhooks_pruned": 0,
+        "voucher_claims_recovered": 0,
+    }
     try:
         result["expired"] = expire_due_grants()
     except Exception:  # noqa: BLE001 - one bad row must not kill the loop
@@ -99,7 +108,41 @@ def tick() -> dict:
         result["routers"] = _sample_routers()
     except Exception:  # noqa: BLE001
         log.exception("router health sampling failed")
+    try:
+        result["webhooks_pruned"] = prune_old_webhook_events()
+    except Exception:  # noqa: BLE001
+        log.exception("webhook event retention cleanup failed")
+    try:
+        from apps.network.vouchers import recover_abandoned_claims
+
+        result["voucher_claims_recovered"] = recover_abandoned_claims()
+    except Exception:  # noqa: BLE001
+        log.exception("abandoned voucher claim recovery failed")
     return result
+
+
+def prune_old_webhook_events(*, retention_days: int = 90, batch_size: int = 5000) -> int:
+    """Delete a bounded batch of provider payloads older than the support window."""
+    global _last_webhook_prune
+    now_mono = time.monotonic()
+    if now_mono - _last_webhook_prune < 24 * 60 * 60:
+        return 0
+    from datetime import timedelta
+
+    from django.utils import timezone
+    from apps.billing.models import WebhookEvent
+
+    cutoff = timezone.now() - timedelta(days=retention_days)
+    ids = list(
+        WebhookEvent.objects.filter(received_at__lt=cutoff)
+        .order_by("received_at")
+        .values_list("pk", flat=True)[:batch_size]
+    )
+    if ids:
+        WebhookEvent.objects.filter(pk__in=ids).delete()
+        log.info("pruned %s webhook event(s) older than %s days", len(ids), retention_days)
+    _last_webhook_prune = now_mono - (24 * 60 * 60 - 60) if len(ids) == batch_size else now_mono
+    return len(ids)
 
 
 def _claim_singleton() -> bool:
@@ -143,6 +186,7 @@ def start() -> None:
 
     def loop():
         last_health = 0.0
+        last_event_prune = 0.0
         log.info("scheduler started (expiry %ss, health %ss)", settings.EXPIRY_TICK_SECONDS, settings.SYNC_TICK_SECONDS)
         while True:
             now = time.monotonic()
@@ -158,6 +202,12 @@ def start() -> None:
                 revoke_suspended_grants()
                 retry_pending_grants(limit=5)
                 _enforce_fup()
+                from apps.network.vouchers import recover_abandoned_claims
+
+                recover_abandoned_claims(limit=50)
+                if now - last_event_prune >= 24 * 60 * 60:
+                    last_event_prune = now
+                    prune_old_webhook_events()
                 if now - last_health >= settings.SYNC_TICK_SECONDS:
                     last_health = now
                     _sample_routers()

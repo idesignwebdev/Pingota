@@ -11,7 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.network.models import Package, Voucher
 from apps.network.vouchers import VoucherError, generate as generate_codes
-from apps.web.admin_views import current_isp, log_staff_action, panel_required, staff_required
+from apps.web.admin_views import _paginate, current_isp, log_staff_action, panel_required, staff_required
 
 
 @panel_required
@@ -34,13 +34,15 @@ def list_vouchers(request):
             | Q(redeemed_by__phone__icontains=q)
             | Q(batch__icontains=q)
         )
+    page_obj, pagination = _paginate(request, qs.order_by("-created_at", "id"), 50)
     return render(
         request,
         "admin/vouchers.html",
         {
             "active_nav": "vouchers",
             "isp": isp,
-            "vouchers": qs[:200],
+            "vouchers": page_obj.object_list,
+            "pagination": pagination,
             "state": state,
             "batch": batch,
             "q": q,
@@ -126,9 +128,10 @@ def print_sheet(request):
     qs = isp.vouchers.filter(state="unused").select_related("package")
     if batch:
         qs = qs.filter(batch=batch)
-    codes = list(qs[:200])
+    page_obj, pagination = _paginate(request, qs.order_by("created_at", "id"), 100)
+    codes = list(page_obj.object_list)
     return render(
         request,
         "admin/voucher_sheet.html",
-        {"isp": isp, "codes": codes, "batch": batch, "now": timezone.now()},
+        {"isp": isp, "codes": codes, "batch": batch, "now": timezone.now(), "pagination": pagination},
     )

@@ -1,0 +1,9 @@
+{% if pagination.pages > 1 %}
+<nav aria-label="Pagination" class="row-between" style="padding:14px 18px; gap:12px; border-top:1px solid var(--line, #e8ddd0)">
+  <span class="small muted">Page {{ pagination.page }} of {{ pagination.pages }} · {{ pagination.total }} records</span>
+  <div class="row" style="gap:8px">
+    {% if pagination.previous_url %}<a class="btn btn--secondary btn--sm" href="{{ pagination.previous_url }}">Previous</a>{% endif %}
+    {% if pagination.next_url %}<a class="btn btn--secondary btn--sm" href="{{ pagination.next_url }}">Next</a>{% endif %}
+  </div>
+</nav>
+{% endif %}

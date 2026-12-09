@@ -33,7 +33,7 @@ from apps.accounts.models import Membership
 from apps.billing import paystack
 from apps.billing.models import Payment, PlanPayment, WebhookEvent
 from apps.billing.service import settle_payment, settle_plan_payment
-from apps.network.models import AccessGrant, Customer, Package
+from apps.network.models import AccessGrant, Customer, Package, Voucher
 from apps.network.provisioning import (
     ProvisioningDeferred,
     activate_grant,
@@ -796,6 +796,80 @@ class VoucherTests(TestCase):
         with self.assertRaises(VoucherError):
             redeem(self.isp, "ZZZZ-ZZZZ", "A4:5E:60:1C:92:0B")
 
+    @mock.patch("apps.network.mikrotik.add_hotspot_user")
+    def test_device_limit_is_enforced_and_supports_private_mac_rotation(self, _add_user):
+        from apps.network.models import GrantDevice
+        from apps.network.provisioning import assign_grant_device
+        from apps.network.vouchers import generate, redeem
+
+        self.package.device_limit = 2
+        self.package.save(update_fields=["device_limit"])
+        voucher = generate(self.isp, self.package, 1)[0]
+        _voucher, grant = redeem(self.isp, voucher.code, "A4:5E:60:1C:92:0B")
+
+        # Reconnects on the same private MAC do not consume another slot.
+        first = assign_grant_device(grant, "7C:2F:80:44:19:AE")
+        self.assertEqual(assign_grant_device(grant, "7c-2f-80-44-19-ae"), first)
+        grant.refresh_from_db()
+        self.assertEqual(grant.device_count, 2)
+        self.assertEqual(GrantDevice.objects.filter(grant=grant).count(), 1)
+
+        # At capacity, a new private MAC rotates the secondary slot; the
+        # original device remains authorized and the entitlement stays capped.
+        assign_grant_device(grant, "02:11:22:33:44:55")
+        grant.refresh_from_db()
+        self.assertEqual(grant.customer.mac_address, "A4:5E:60:1C:92:0B")
+        self.assertEqual(grant.device_count, 2)
+        self.assertEqual(list(GrantDevice.objects.filter(grant=grant).values_list("mac_address", flat=True)), ["02:11:22:33:44:55"])
+
+    @mock.patch("apps.network.vouchers.open_grant", side_effect=RuntimeError("database unavailable"))
+    def test_failed_voucher_grant_creation_releases_the_claim(self, _open_grant):
+        from apps.network.vouchers import VoucherError, generate, redeem
+
+        voucher = generate(self.isp, self.package, 1)[0]
+        with self.assertRaisesRegex(VoucherError, "could not finish activating"):
+            redeem(self.isp, voucher.code, "A4:5E:60:1C:92:0B")
+        voucher.refresh_from_db()
+        self.assertEqual(voucher.state, "unused")
+        self.assertIsNone(voucher.redeeming_at)
+        self.assertFalse(AccessGrant.objects.filter(isp=self.isp).exists())
+
+    def test_abandoned_voucher_reservation_is_released_by_sweeper(self):
+        from apps.network.vouchers import generate, recover_abandoned_claims
+
+        voucher = generate(self.isp, self.package, 1)[0]
+        voucher.state = "redeeming"
+        voucher.redeeming_at = timezone.now() - timedelta(minutes=11)
+        voucher.save(update_fields=["state", "redeeming_at"])
+
+        self.assertEqual(recover_abandoned_claims(), 1)
+        voucher.refresh_from_db()
+        self.assertEqual(voucher.state, "unused")
+        self.assertIsNone(voucher.redeeming_at)
+
+    def test_hotspot_handoff_uses_the_assigned_device_mac(self):
+        from django.core import signing
+        from apps.network.models import GrantDevice
+
+        primary = Customer.objects.create(isp=self.isp, mac_address="A4:5E:60:1C:92:0B")
+        other = Customer.objects.create(isp=self.isp, mac_address="7C:2F:80:44:19:AE")
+        grant = AccessGrant.objects.create(
+            isp=self.isp,
+            customer=primary,
+            package=self.package,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(minutes=60),
+        )
+        GrantDevice.objects.create(grant=grant, customer=other, mac_address=other.mac_address)
+        session = self.client.session
+        session["portal_mac"] = other.mac_address
+        session.save()
+        token = signing.dumps(str(grant.pk), salt="portal.hotspot-connect")
+
+        response = self.client.get(f"/portal/net/connect/{token}/")
+        self.assertContains(response, "pg-7c2f804419ae")
+        self.assertContains(response, "7C2F804419AE")
+
 
 class TenantIsolationTests(TestCase):
     def test_operator_cannot_see_another_isp(self):
@@ -814,6 +888,35 @@ class TenantIsolationTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "Theirs")
         self.assertEqual(self.client.get(f"/admin/packages/{package.id}/").status_code, 404)
+
+
+class AdminPaginationTests(TestCase):
+    def setUp(self):
+        self.isp = Isp.objects.create(name="Paged Net", slug="paged-net")
+        user = get_user_model().objects.create_user("pager", password="safe-pass-123")
+        Membership.objects.create(user=user, isp=self.isp, role="owner")
+        log_in(self.client, username="pager", password="safe-pass-123")
+
+    def test_customer_pages_preserve_search(self):
+        for index in range(51):
+            Customer.objects.create(
+                isp=self.isp,
+                mac_address=f"02:00:00:00:00:{index:02X}",
+                phone=f"client-{index}",
+            )
+        response = self.client.get("/admin/customers/?q=client&page=2")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Page 2 of 2")
+        self.assertContains(response, "q=client&amp;page=1")
+
+    def test_voucher_pages_preserve_filters(self):
+        package = Package.objects.create(isp=self.isp, name="1 hour", price=Decimal("10"), duration_minutes=60)
+        for index in range(51):
+            Voucher.objects.create(isp=self.isp, package=package, code=f"ABCD-{index:04X}", batch="batch-1")
+        response = self.client.get("/admin/vouchers/?state=all&batch=batch-1&page=2")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Page 2 of 2")
+        self.assertContains(response, "state=all&amp;batch=batch-1&amp;page=1")
 
 
 @override_settings(FIELD_ENCRYPTION_KEY=TEST_KEY, DEBUG=False)

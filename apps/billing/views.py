@@ -7,7 +7,6 @@ from urllib.parse import quote
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -22,6 +21,12 @@ from apps.billing.service import (
 from apps.tenants.models import Isp
 
 log = logging.getLogger(__name__)
+
+
+def _record_webhook_event(provider: str, event_id: str, payload: dict) -> None:
+    """Keep distinct deliveries but avoid storing byte-for-byte duplicate retries."""
+    if not WebhookEvent.objects.filter(provider=provider, event_id=event_id, payload=payload).exists():
+        WebhookEvent.objects.create(provider=provider, event_id=event_id, payload=payload)
 
 
 def _as_dict(value) -> dict:
@@ -97,16 +102,14 @@ def paystack_webhook(request, isp_slug: str | None = None):
     if not paystack.valid_signature(raw, request.headers, isp):
         return JsonResponse({"status": "invalid signature"}, status=401)
 
-    WebhookEvent.objects.create(
-        provider="paystack", event_id=str(data.get("id") or data.get("reference") or ""), payload=payload
-    )
-
     if event != "charge.success":
         return JsonResponse({"status": "ignored"})
 
     payment = Payment.objects.filter(reference=data.get("reference"), isp=isp).first()
     if not payment:
         return JsonResponse({"status": "unknown reference"}, status=202)
+
+    _record_webhook_event("paystack", str(data.get("id") or payment.reference), payload)
 
     # Re-verify server-side; a webhook alone is not proof of payment.
     try:
@@ -136,12 +139,6 @@ def mpesa_callback(request, isp_slug: str, token: str = ""):
     payload = payload if isinstance(payload, dict) else {}
     parsed = mpesa.parse_callback(payload)
     checkout_id = parsed["checkout_request_id"]
-    WebhookEvent.objects.create(
-        provider="mpesa",
-        event_id=checkout_id or timezone.now().isoformat(),
-        payload=payload,
-    )
-
     if not checkout_id:
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
 
@@ -176,6 +173,10 @@ def mpesa_callback(request, isp_slug: str, token: str = ""):
         else:
             log.warning("unauthenticated mpesa failure callback ignored for %s", payment.reference)
             return JsonResponse({"ResultCode": 1, "ResultDesc": "Unauthorized"}, status=403)
+
+    # Keep only callbacks tied to a real checkout and authenticated by the
+    # payment token, allowlist, or server-side STK verification.
+    _record_webhook_event("mpesa", checkout_id, payload)
 
     if str(parsed["result_code"]) != "0":
         fail_payment(payment, parsed.get("description", "cancelled"))
@@ -271,18 +272,14 @@ def plan_paystack_webhook(request):
     event = payload.get("event", "")
     data = payload.get("data")
     data = data if isinstance(data, dict) else {}
-    WebhookEvent.objects.create(
-        provider="paystack",
-        event_id=str(data.get("id") or data.get("reference") or ""),
-        payload=payload,
-    )
-
     if event != "charge.success":
         return JsonResponse({"status": "ignored"})
 
     payment = PlanPayment.objects.filter(reference=data.get("reference")).first()
     if not payment:
         return JsonResponse({"status": "unknown reference"}, status=202)
+
+    _record_webhook_event("paystack", str(data.get("id") or payment.reference), payload)
 
     try:
         verified = paystack.verify_platform(payment.reference)
@@ -308,18 +305,14 @@ def plan_mpesa_callback(request, reference: str):
         return JsonResponse({"ResultCode": 1, "ResultDesc": "Invalid request"})
     payload = payload if isinstance(payload, dict) else {}
     parsed = mpesa.parse_callback(payload)
-    WebhookEvent.objects.create(
-        provider="mpesa",
-        event_id=parsed["checkout_request_id"] or timezone.now().isoformat(),
-        payload=payload,
-    )
-
     payment = PlanPayment.objects.filter(reference=reference, provider="mpesa").first()
     if not payment:
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
     if not payment.provider_reference or parsed["checkout_request_id"] != payment.provider_reference:
         log.warning("plan mpesa callback did not match the stored checkout for %s", reference)
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+    _record_webhook_event("mpesa", parsed["checkout_request_id"], payload)
 
     if str(parsed["result_code"]) != "0":
         fail_payment(payment, parsed.get("description", "cancelled"))

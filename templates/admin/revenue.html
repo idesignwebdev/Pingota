@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Revenue</h1>
-    <p class="muted">Settled payments over the last 30 days. The table shows the 50 most recent attempts, including unpaid ones.</p>
+    <p class="muted">Settled payments over the last 30 days. Browse payment attempts in pages of 50.</p>
   </div>
   <form class="filters" method="get" action="{% url 'panel:revenue' %}">
     <label class="sr-only" for="q">Search payments</label>
@@ -95,6 +95,7 @@
     </div>
   </div>
   {% endif %}
+  {% include "admin/_pagination.html" %}
 </div>
 
 <script id="revenue-data" type="application/json">{{ chart|safe }}</script>

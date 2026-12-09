@@ -278,6 +278,31 @@ class RoleEnforcementTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Voucher.objects.filter(isp=self.isp).count(), 2)
 
+    def test_invalid_package_numbers_and_duration_units_show_validation_message(self):
+        self.client.force_login(self.staff)
+        valid = {
+            "name": "Bad input",
+            "kind": "hourly",
+            "price": "50",
+            "duration_units": "hours",
+            "duration_value": "8",
+            "download_kbps": "0",
+            "upload_kbps": "0",
+            "device_limit": "1",
+            "data_cap_mb": "",
+        }
+        for overrides in (
+            {"price": "not-money"},
+            {"duration_units": "fortnights"},
+            {"device_limit": "0"},
+        ):
+            with self.subTest(overrides=overrides):
+                response = self.client.post("/admin/packages/add/", {**valid, **overrides})
+                self.assertEqual(response.status_code, 302)
+                page = self.client.get(response["Location"])
+                self.assertContains(page, "Check the price, duration, speed, device limit and data allowance")
+        self.assertFalse(self.isp.packages.filter(name="Bad input").exists())
+
     def test_navigation_only_shows_settings_and_team_to_owners(self):
         self.client.force_login(self.staff)
         body = self.client.get("/admin/").content.decode()

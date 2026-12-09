@@ -9,6 +9,7 @@
     @media print {
       .sheet__grid { grid-template-columns: repeat(4, 1fr); }
       .sheet__head button { display: none; }
+      .sheet__pager { display: none; }
       .ticket { break-inside: avoid; }
       @page { margin: 12mm; }
     }
@@ -22,6 +23,13 @@
       <div class="small muted">
         {% if batch %}Batch {{ batch }} · {% endif %}{{ codes|length }} codes · printed {{ now|date:"d M Y" }}{% if not batch %} · all unused codes{% endif %}
       </div>
+      {% if pagination.pages > 1 %}
+      <div class="row sheet__pager" style="gap:8px; margin-top:8px">
+        {% if pagination.previous_url %}<a class="btn btn--secondary btn--sm" href="{{ pagination.previous_url }}">Previous page</a>{% endif %}
+        <span class="small muted">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        {% if pagination.next_url %}<a class="btn btn--secondary btn--sm" href="{{ pagination.next_url }}">Next page</a>{% endif %}
+      </div>
+      {% endif %}
     </div>
     <button class="btn btn--secondary btn--sm" type="button" onclick="window.print()">Print</button>
   </div>

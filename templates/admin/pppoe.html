@@ -55,6 +55,7 @@
       </div>
     </div>
     {% endif %}
+    {% include "admin/_pagination.html" %}
   </div>
 
   {% if request.membership.role != "readonly" %}
