@@ -155,7 +155,7 @@ class Router(UUIDModel):
     # --- onboarding -------------------------------------------------------
     status = models.CharField(max_length=12, choices=STATUS, default="pending")
     install_token = models.CharField(max_length=64, unique=True, blank=True)  # proves a report came from this router
-    tunnel_private_key = models.CharField(max_length=120, blank=True)  # encrypted
+    tunnel_private_key = models.CharField(max_length=255, blank=True)  # encrypted (Fernet: ~140 chars)
     tunnel_public_key = models.CharField(max_length=120, blank=True)
     tunnel_address = models.GenericIPAddressField(null=True, blank=True, unique=True)
     routeros_version = models.CharField(max_length=40, blank=True)

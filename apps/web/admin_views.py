@@ -994,9 +994,14 @@ def router_location(request, router_id):
     router.latitude = lat
     router.longitude = lon
     try:
-        router.full_clean(exclude=["install_token"])
+        # Validate only what this action writes. full_clean() would also check
+        # untouched fields (credentials, tunnel keys) and block location edits
+        # for a reason the operator cannot see or fix here.
+        for field_name in ("site_name", "latitude", "longitude"):
+            router._meta.get_field(field_name).clean(getattr(router, field_name), router)
+        router.clean()
     except DjangoValidationError as exc:
-        msg = "; ".join(sum(exc.message_dict.values(), []))
+        msg = "; ".join(exc.messages)
         messages.error(request, msg or "Invalid location coordinates.")
         return redirect("panel:router_detail", router_id=router.id)
 
