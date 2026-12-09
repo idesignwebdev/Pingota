@@ -6,6 +6,8 @@ deployment to serve many ISPs safely.
 """
 from decimal import Decimal
 
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -161,8 +163,35 @@ class Router(UUIDModel):
     installed_at = models.DateTimeField(null=True, blank=True)
 
     enabled = models.BooleanField(default=True)
+    is_suspended = models.BooleanField(default=False)
+    maintenance_notice = models.CharField(max_length=240, blank=True)
+    reseller = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reseller_routers",
+        help_text="Optional reseller login that owns/views this router.",
+    )
     last_seen_at = models.DateTimeField(null=True, blank=True)
     last_status = models.CharField(max_length=120, blank=True)
+
+    # --- latest polled snapshot (updated by scheduler, never by web views) -
+    uptime = models.CharField(max_length=60, blank=True)
+    cpu_percent = models.IntegerField(default=0)
+    ram_total_mb = models.IntegerField(default=0)
+    ram_used_mb = models.IntegerField(default=0)
+    active_users_count = models.IntegerField(default=0)
+    wan_interface = models.CharField(max_length=60, blank=True, default="ether1")
+    wan_rx_bytes = models.BigIntegerField(default=0)
+    wan_tx_bytes = models.BigIntegerField(default=0)
+    snapshot_at = models.DateTimeField(null=True, blank=True)
+
+    # --- physical location (Phase 2: Location) ----------------------------
+    site_name = models.CharField(max_length=120, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -190,6 +219,30 @@ class Router(UUIDModel):
     def get_password(self) -> str:
         return decrypt(self.api_password)
 
+    def clean(self):
+        super().clean()
+        if self.latitude is not None and not (-90 <= float(self.latitude) <= 90):
+            raise ValidationError({"latitude": "Latitude must be between -90 and 90."})
+        if self.longitude is not None and not (-180 <= float(self.longitude) <= 180):
+            raise ValidationError({"longitude": "Longitude must be between -180 and 180."})
+
+    @property
+    def ram_label(self) -> str:
+        if not self.ram_total_mb:
+            return "-"
+        return f"{self.ram_used_mb} / {self.ram_total_mb} MB"
+
+    @property
+    def wan_traffic_label(self) -> str:
+        total = (self.wan_rx_bytes or 0) + (self.wan_tx_bytes or 0)
+        if total <= 0:
+            return "-"
+        if total >= 1024 ** 3:
+            return f"{total / (1024 ** 3):.2f} GB"
+        if total >= 1024 ** 2:
+            return f"{total / (1024 ** 2):.1f} MB"
+        return f"{total / 1024:.0f} KB"
+
     @property
     def health_state(self) -> str:
         """One health answer for every panel page.
@@ -198,6 +251,8 @@ class Router(UUIDModel):
         ``last_status`` is what the latest probe returned. Reading both in the
         templates produced contradictory badges, so they are combined here.
         """
+        if self.is_suspended:
+            return "suspended"
         if not self.enabled or self.status == "disabled":
             return "disabled"
         if self.status == "pending":
@@ -211,6 +266,7 @@ class Router(UUIDModel):
     @property
     def health_label(self) -> str:
         return {
+            "suspended": "Suspended",
             "disabled": "Disabled",
             "pending": "Waiting for install",
             "online": "Online",
@@ -221,6 +277,7 @@ class Router(UUIDModel):
     @property
     def health_badge_class(self) -> str:
         return {
+            "suspended": "badge--off",
             "disabled": "badge--off",
             "pending": "badge--warn",
             "online": "badge--ok",
@@ -230,6 +287,8 @@ class Router(UUIDModel):
 
     @property
     def health_description(self) -> str:
+        if self.health_state == "suspended":
+            return self.maintenance_notice or "Router is suspended for maintenance. Customer logins are blocked."
         if self.health_state == "pending":
             return "Waiting for the install script to run on the router."
         if self.health_state == "disabled":
@@ -331,3 +390,102 @@ class SubscriptionPlan(UUIDModel):
     def period_days(self) -> int:
         """Days added by one payment. Kept here so billing cannot drift from the row."""
         return 365 if self.interval == "yearly" else 30
+
+
+class AuditLog(UUIDModel):
+    """Immutable audit trail for destructive & privileged operator actions."""
+
+    isp = models.ForeignKey(Isp, on_delete=models.CASCADE, related_name="audit_logs")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
+    router = models.ForeignKey(
+        Router,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
+    action = models.CharField(max_length=80, db_index=True)
+    target = models.CharField(max_length=120, blank=True)
+    detail = models.TextField(blank=True)
+    ip_address = models.CharField(max_length=45, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.action} · {self.target or self.isp_id}"
+
+
+class RouterAction(UUIDModel):
+    """Tracked background action dispatched to a MikroTik router."""
+
+    STATUS = [
+        ("pending", "Pending"),
+        ("running", "Running"),
+        ("success", "Success"),
+        ("failed", "Failed"),
+    ]
+    ACTIONS = [
+        ("enable_hotspot", "Enable hotspot"),
+        ("disable_hotspot", "Disable hotspot"),
+        ("kick_all", "Kick all users"),
+        ("reboot", "Reboot router"),
+        ("suspend", "Suspend router"),
+        ("unsuspend", "Unsuspend router"),
+        ("config_push", "Push config template"),
+        ("config_rollback", "Rollback config"),
+    ]
+
+    isp = models.ForeignKey(Isp, on_delete=models.CASCADE, related_name="router_actions")
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="actions")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="router_actions",
+    )
+    action = models.CharField(max_length=32, choices=ACTIONS)
+    payload = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=16, choices=STATUS, default="pending", db_index=True)
+    attempts = models.IntegerField(default=0)
+    result_message = models.CharField(max_length=400, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.router.name}: {self.action} ({self.status})"
+
+
+class RouterConfigBackup(UUIDModel):
+    """Timestamped config snapshot exported before a whitelisted remote config push."""
+
+    isp = models.ForeignKey(Isp, on_delete=models.CASCADE, related_name="router_backups")
+    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="config_backups")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="router_backups",
+    )
+    template_key = models.CharField(max_length=60)
+    snapshot_json = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    restored_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.router.name} · {self.template_key} @ {self.created_at:%Y-%m-%d %H:%M}"

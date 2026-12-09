@@ -20,6 +20,7 @@ The API user configured on the router should have the minimum policy needed:
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import socket
@@ -33,6 +34,8 @@ log = logging.getLogger(__name__)
 
 MAC_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,60}$")
+DURATION_RE = re.compile(r"^[0-9]{1,4}[smhd]$")
+HOSTNAME_RE = re.compile(r"^[A-Za-z0-9.-]{1,120}$")
 
 #: Consecutive failed health samples per router. One timeout is usually a
 #: WireGuard re-handshake or a busy CPU, not an outage.
@@ -532,19 +535,57 @@ def record_health(router) -> bool:
 
     started = time.monotonic()
     try:
-        # One connection serves both calls: each RouterConnection dial is a TCP
+        # One connection serves all calls: each RouterConnection dial is a TCP
         # connect plus login, which is the dominant cost on a slow link.
         with RouterConnection(router) as api:
             identity = api.command("/system/identity/print")
             resource = api.command("/system/resource/print")
             active = api.command("/ip/hotspot/active/print")
+            try:
+                interfaces = api.command("/interface/print")
+            except (RouterError, KeyError):
+                interfaces = []
         latency = int((time.monotonic() - started) * 1000)
         info = (resource or [{}])[0]
+        total_mem = int(info.get("total-memory", 0) or 0)
+        free_mem = int(info.get("free-memory", 0) or 0)
+        ram_total_mb = total_mem // (1024 * 1024) if total_mem else 0
+        ram_used_mb = max(0, (total_mem - free_mem) // (1024 * 1024)) if total_mem else 0
+
+        wan_name = getattr(router, "wan_interface", "") or "ether1"
+        wan_row = next((r for r in (interfaces or []) if r.get("name") == wan_name), None)
+        if wan_row is None and interfaces:
+            wan_row = next((r for r in interfaces if r.get("type") == "ether"), interfaces[0])
+        wan_rx = int((wan_row or {}).get("rx-byte", 0) or 0)
+        wan_tx = int((wan_row or {}).get("tx-byte", 0) or 0)
+
+        now_ts = timezone.now()
         was_offline = bool(router.last_status) and router.last_status != "online"
         _health_misses.pop(str(router.pk), None)
-        router.last_seen_at = timezone.now()
+        router.last_seen_at = now_ts
         router.last_status = "online"
-        router.save(update_fields=["last_seen_at", "last_status"])
+        router.uptime = str(info.get("uptime", ""))[:60]
+        router.cpu_percent = int(info.get("cpu-load", 0) or 0)
+        router.ram_total_mb = ram_total_mb
+        router.ram_used_mb = ram_used_mb
+        router.active_users_count = len(active or [])
+        router.wan_rx_bytes = wan_rx
+        router.wan_tx_bytes = wan_tx
+        router.snapshot_at = now_ts
+        router.save(
+            update_fields=[
+                "last_seen_at",
+                "last_status",
+                "uptime",
+                "cpu_percent",
+                "ram_total_mb",
+                "ram_used_mb",
+                "active_users_count",
+                "wan_rx_bytes",
+                "wan_tx_bytes",
+                "snapshot_at",
+            ]
+        )
         RouterMetric.objects.create(
             router=router,
             online_users=len(active or []),
@@ -589,3 +630,217 @@ def record_health(router) -> bool:
         except Exception:  # noqa: BLE001 - an alert must not break monitoring
             log.exception("router down alert failed for %s", router.pk)
         return False
+
+
+# ---------------------------------------------------------------------------
+# Router management actions & whitelisted config templates
+# ---------------------------------------------------------------------------
+
+SAFE_CONFIG_TEMPLATES = {
+    "hotspot_timeouts": {
+        "label": "Hotspot idle & keepalive timeouts",
+        "description": "Set idle-timeout and keepalive-timeout on the router's hotspot user profile.",
+        "fields": ["idle_timeout", "keepalive_timeout"],
+    },
+    "hotspot_shared_users": {
+        "label": "Hotspot shared users per login",
+        "description": "Set max concurrent devices (shared-users) on the hotspot user profile.",
+        "fields": ["shared_users"],
+    },
+    "dns_servers": {
+        "label": "Router DNS servers",
+        "description": "Configure upstream DNS resolvers on the router.",
+        "fields": ["servers"],
+    },
+    "walled_garden_portal": {
+        "label": "Walled garden host",
+        "description": "Allow a hostname (e.g. Pingota portal/chat host) in hotspot walled garden.",
+        "fields": ["dst_host"],
+    },
+}
+
+
+def set_hotspot_enabled(router, enabled: bool) -> RouterResult:
+    """Enable or disable all hotspot server instances on the router."""
+    with RouterConnection(router) as api:
+        servers = api.command("/ip/hotspot/print")
+        if not servers:
+            raise RouterError("No hotspot server configured on router")
+        cmd = "/ip/hotspot/enable" if enabled else "/ip/hotspot/disable"
+        for srv in servers:
+            if srv.get(".id"):
+                api.command(cmd, **{".id": srv[".id"]})
+    state = "enabled" if enabled else "disabled"
+    return RouterResult(ok=True, message=f"Hotspot {state} ({len(servers)} server(s))")
+
+
+def kick_all_users(router) -> RouterResult:
+    """Disconnect every active hotspot session on the router."""
+    with RouterConnection(router) as api:
+        active = api.command("/ip/hotspot/active/print")
+        count = 0
+        for row in active:
+            if row.get(".id"):
+                api.command("/ip/hotspot/active/remove", **{".id": row[".id"]})
+                count += 1
+    return RouterResult(ok=True, message=f"Kicked {count} active user(s)")
+
+
+def reboot_router(router) -> RouterResult:
+    """Issue a RouterOS system reboot."""
+    with RouterConnection(router) as api:
+        api.command("/system/reboot")
+    return RouterResult(ok=True, message="Reboot command accepted by router")
+
+
+def add_walled_garden_host(router, host: str) -> RouterResult:
+    """Add a hostname to /ip/hotspot/walled-garden if not already present."""
+    clean_host = (host or "").strip().lower()
+    if not clean_host or not HOSTNAME_RE.match(clean_host):
+        raise ValueError("Invalid walled-garden hostname")
+    with RouterConnection(router) as api:
+        existing = api.command("/ip/hotspot/walled-garden/print", **{"?dst-host": clean_host})
+        if existing:
+            return RouterResult(ok=True, message=f"{clean_host} already in walled garden")
+        api.command(
+            "/ip/hotspot/walled-garden/add",
+            **{"dst-host": clean_host, "action": "allow", "comment": "pingota-chat"},
+        )
+    return RouterResult(ok=True, message=f"Added {clean_host} to walled garden")
+
+
+def _validate_template_params(template_key: str, params: dict) -> dict:
+    if template_key not in SAFE_CONFIG_TEMPLATES:
+        raise ValueError(f"Template {template_key!r} is not in the safe whitelist")
+    params = params or {}
+    if template_key == "hotspot_timeouts":
+        idle = str(params.get("idle_timeout") or "").strip()
+        keepalive = str(params.get("keepalive_timeout") or "").strip()
+        if not DURATION_RE.match(idle) or not DURATION_RE.match(keepalive):
+            raise ValueError("Timeouts must be durations like 5m, 30s, or 1h")
+        return {"idle_timeout": idle, "keepalive_timeout": keepalive}
+    if template_key == "hotspot_shared_users":
+        try:
+            shared = int(params.get("shared_users"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("shared_users must be an integer") from exc
+        if not (1 <= shared <= 20):
+            raise ValueError("shared_users must be between 1 and 20")
+        return {"shared_users": str(shared)}
+    if template_key == "dns_servers":
+        raw = str(params.get("servers") or "").strip()
+        ips = [p.strip() for p in raw.split(",") if p.strip()]
+        if not ips or len(ips) > 4:
+            raise ValueError("Provide 1 to 4 comma-separated DNS IP addresses")
+        for ip in ips:
+            ipaddress.ip_address(ip)
+        return {"servers": ",".join(ips)}
+    if template_key == "walled_garden_portal":
+        host = str(params.get("dst_host") or "").strip().lower()
+        if not HOSTNAME_RE.match(host):
+            raise ValueError("Invalid hostname for walled garden")
+        return {"dst_host": host}
+    raise ValueError("Unsupported template")
+
+
+def export_config_snapshot(router, template_key: str) -> dict:
+    """Export the relevant RouterOS section before a whitelisted config push."""
+    if template_key not in SAFE_CONFIG_TEMPLATES:
+        raise ValueError(f"Template {template_key!r} is not in the safe whitelist")
+    with RouterConnection(router) as api:
+        if template_key in {"hotspot_timeouts", "hotspot_shared_users"}:
+            profile_name = _safe(router.hotspot_profile or "default", field="profile")
+            rows = api.command("/ip/hotspot/user/profile/print", **{"?name": profile_name})
+            row = rows[0] if rows else {}
+            return {
+                "profile": profile_name,
+                "idle-timeout": row.get("idle-timeout", "none"),
+                "keepalive-timeout": row.get("keepalive-timeout", "2m"),
+                "shared-users": row.get("shared-users", "1"),
+            }
+        if template_key == "dns_servers":
+            rows = api.command("/ip/dns/print")
+            row = rows[0] if rows else {}
+            return {"servers": row.get("servers", "")}
+        if template_key == "walled_garden_portal":
+            rows = api.command("/ip/hotspot/walled-garden/print")
+            return {"hosts": [r.get("dst-host", "") for r in rows if r.get("dst-host")]}
+    return {}
+
+
+def apply_safe_config_template(router, template_key: str, params: dict) -> RouterResult:
+    """Apply a whitelisted config template (no raw command input)."""
+    clean = _validate_template_params(template_key, params)
+    with RouterConnection(router) as api:
+        if template_key == "hotspot_timeouts":
+            profile_name = _safe(router.hotspot_profile or "default", field="profile")
+            rows = api.command("/ip/hotspot/user/profile/print", **{"?name": profile_name})
+            if not rows or not rows[0].get(".id"):
+                raise RouterError(f"Hotspot profile {profile_name!r} not found")
+            api.command(
+                "/ip/hotspot/user/profile/set",
+                **{
+                    ".id": rows[0][".id"],
+                    "idle-timeout": clean["idle_timeout"],
+                    "keepalive-timeout": clean["keepalive_timeout"],
+                },
+            )
+            return RouterResult(ok=True, message=f"Updated timeouts on {profile_name}")
+        if template_key == "hotspot_shared_users":
+            profile_name = _safe(router.hotspot_profile or "default", field="profile")
+            rows = api.command("/ip/hotspot/user/profile/print", **{"?name": profile_name})
+            if not rows or not rows[0].get(".id"):
+                raise RouterError(f"Hotspot profile {profile_name!r} not found")
+            api.command(
+                "/ip/hotspot/user/profile/set",
+                **{".id": rows[0][".id"], "shared-users": clean["shared_users"]},
+            )
+            return RouterResult(ok=True, message=f"Updated shared-users={clean['shared_users']} on {profile_name}")
+        if template_key == "dns_servers":
+            api.command("/ip/dns/set", **{"servers": clean["servers"]})
+            return RouterResult(ok=True, message=f"Updated DNS servers to {clean['servers']}")
+        if template_key == "walled_garden_portal":
+            existing = api.command("/ip/hotspot/walled-garden/print", **{"?dst-host": clean["dst_host"]})
+            if not existing:
+                api.command(
+                    "/ip/hotspot/walled-garden/add",
+                    **{"dst-host": clean["dst_host"], "action": "allow", "comment": "pingota-managed"},
+                )
+            return RouterResult(ok=True, message=f"Walled garden allows {clean['dst_host']}")
+    raise ValueError("Unsupported template")
+
+
+def restore_config_snapshot(router, template_key: str, snapshot: dict) -> RouterResult:
+    """Restore a previously exported RouterConfigBackup snapshot."""
+    if template_key not in SAFE_CONFIG_TEMPLATES:
+        raise ValueError(f"Template {template_key!r} is not in the safe whitelist")
+    snapshot = snapshot or {}
+    with RouterConnection(router) as api:
+        if template_key in {"hotspot_timeouts", "hotspot_shared_users"}:
+            profile_name = _safe(snapshot.get("profile") or router.hotspot_profile or "default", field="profile")
+            rows = api.command("/ip/hotspot/user/profile/print", **{"?name": profile_name})
+            if not rows or not rows[0].get(".id"):
+                raise RouterError(f"Hotspot profile {profile_name!r} not found")
+            attrs = {".id": rows[0][".id"]}
+            if "idle-timeout" in snapshot:
+                attrs["idle-timeout"] = str(snapshot["idle-timeout"])
+            if "keepalive-timeout" in snapshot:
+                attrs["keepalive-timeout"] = str(snapshot["keepalive-timeout"])
+            if "shared-users" in snapshot:
+                attrs["shared-users"] = str(snapshot["shared-users"])
+            api.command("/ip/hotspot/user/profile/set", **attrs)
+            return RouterResult(ok=True, message=f"Rolled back {profile_name} settings")
+        if template_key == "dns_servers":
+            api.command("/ip/dns/set", **{"servers": str(snapshot.get("servers", ""))})
+            return RouterResult(ok=True, message="Rolled back DNS servers")
+        if template_key == "walled_garden_portal":
+            saved_hosts = set(snapshot.get("hosts") or [])
+            current = api.command("/ip/hotspot/walled-garden/print")
+            removed = 0
+            for row in current:
+                host = row.get("dst-host", "")
+                if host and host not in saved_hosts and row.get("comment") == "pingota-managed" and row.get(".id"):
+                    api.command("/ip/hotspot/walled-garden/remove", **{".id": row[".id"]})
+                    removed += 1
+            return RouterResult(ok=True, message=f"Rolled back walled garden ({removed} removed)")
+    raise ValueError("Unsupported template")

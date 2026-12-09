@@ -19,12 +19,12 @@ from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from apps.network import mikrotik
 from apps.network.models import AccessGrant, Customer, Package, RouterMetric, SessionEvent
@@ -54,7 +54,7 @@ def _paginate(request, queryset, per_page=50):
 
 
 #: Higher roles include the permissions of the roles below them.
-ROLE_RANK = {"readonly": 0, "staff": 1, "owner": 2}
+ROLE_RANK = {"readonly": 0, "reseller": 1, "staff": 2, "technician": 2, "owner": 3}
 
 
 def current_membership(request):
@@ -120,6 +120,28 @@ def role_required(minimum: str):
 
 staff_required = role_required("staff")
 owner_required = role_required("owner")
+
+
+def router_manager_required(view):
+    """Allow only owner and technician roles to manage routers."""
+
+    @wraps(view)
+    @panel_required
+    def wrapper(request, *args, **kwargs):
+        if request.membership.role not in {"owner", "technician"}:
+            raise PermissionDenied("Only owners and technicians can manage routers.")
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def visible_routers(request):
+    """Return routers visible to the current operator (resellers see only their own)."""
+    isp = current_isp(request)
+    qs = isp.routers.all()
+    if request.membership.role == "reseller":
+        qs = qs.filter(reseller=request.user)
+    return qs
 
 
 def platform_only(request):
@@ -267,12 +289,17 @@ def live(request):
 @panel_required
 def network(request):
     isp = current_isp(request)
-    routers = isp.routers.all()
+    routers = visible_routers(request)
     cards = []
     for router in routers:
         metrics = list(RouterMetric.objects.filter(router=router).order_by("-recorded_at")[:24])
         cards.append({"router": router, "latest": metrics[0] if metrics else None, "spark": list(reversed(metrics))})
-    return render(request, "admin/network.html", {"active_nav": "network", "isp": isp, "cards": cards})
+    can_manage = request.membership.role in {"owner", "technician"}
+    return render(
+        request,
+        "admin/network.html",
+        {"active_nav": "network", "isp": isp, "cards": cards, "can_manage": can_manage},
+    )
 
 
 @panel_required
@@ -721,13 +748,11 @@ def revoke_grant_view(request, grant_id):
     return redirect("panel:live")
 
 
-@staff_required
+@router_manager_required
 @require_POST
 def test_router(request, router_id):
-    from apps.tenants.models import Router
-
     isp = current_isp(request)
-    router = get_object_or_404(Router, pk=router_id, isp=isp)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
     try:
         result = mikrotik.health(router)
         router.last_status = "online"
@@ -776,3 +801,245 @@ def disconnect_device(request):
 
 def csrf_failure(request, reason=""):
     return render(request, "portal/error.html", {"message": "Your session expired. Reload the page and try again."}, status=403)
+
+
+@router_manager_required
+@require_POST
+def router_action(request, router_id):
+    from apps.network.router_actions import dispatch_router_action, write_audit_log
+    from core.security import enforce_request_limit
+
+    blocked = enforce_request_limit(request, "router_action", limit=20, window=60, json=True)
+    if blocked:
+        return blocked
+
+    isp = current_isp(request)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
+    action_name = (request.POST.get("action") or "").strip()
+    allowed = {"enable_hotspot", "disable_hotspot", "kick_all", "reboot", "suspend", "unsuspend"}
+    if action_name not in allowed:
+        return JsonResponse({"ok": False, "error": "Invalid router action."}, status=400)
+
+    payload = {}
+    if action_name == "suspend":
+        payload["notice"] = (request.POST.get("maintenance_notice") or "").strip()[:240]
+
+    action_obj = dispatch_router_action(isp, router, request.user, action_name, payload)
+    write_audit_log(
+        isp,
+        request.user,
+        f"router.{action_name}",
+        router=router,
+        target=router.name,
+        detail=payload.get("notice", ""),
+        request=request,
+    )
+    log_staff_action(isp, request.user, f"{action_name} on {router.name}", router=router)
+
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest" or "application/json" in request.headers.get("Accept", ""):
+        return JsonResponse(
+            {
+                "ok": True,
+                "action_id": str(action_obj.id),
+                "status": action_obj.status,
+                "state_url": reverse("panel:router_action_state", args=[router.id, action_obj.id]),
+            }
+        )
+    messages.info(request, f"Action '{action_obj.get_action_display()}' queued for {router.name}.")
+    return redirect("panel:router_detail", router_id=router.id)
+
+
+@router_manager_required
+@require_GET
+def router_action_state(request, router_id, action_id):
+    from apps.tenants.models import RouterAction
+
+    isp = current_isp(request)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
+    action_obj = get_object_or_404(RouterAction, pk=action_id, router=router, isp=isp)
+    return JsonResponse(
+        {
+            "ok": True,
+            "id": str(action_obj.id),
+            "action": action_obj.action,
+            "status": action_obj.status,
+            "attempts": action_obj.attempts,
+            "result_message": action_obj.result_message,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router_manager_required
+@require_POST
+def router_config_push(request, router_id):
+    from apps.network.router_actions import dispatch_router_action, write_audit_log
+    from core.security import enforce_request_limit
+
+    blocked = enforce_request_limit(request, "router_config_push", limit=15, window=60, json=False)
+    if blocked:
+        return blocked
+
+    isp = current_isp(request)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
+    template_key = (request.POST.get("template_key") or "").strip()
+    params = {
+        "idle_timeout": (request.POST.get("idle_timeout") or "").strip(),
+        "keepalive_timeout": (request.POST.get("keepalive_timeout") or "").strip(),
+        "shared_users": (request.POST.get("shared_users") or "").strip(),
+        "servers": (request.POST.get("servers") or "").strip(),
+        "dst_host": (request.POST.get("dst_host") or "").strip(),
+    }
+    try:
+        clean_params = mikrotik._validate_template_params(template_key, params)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("panel:router_detail", router_id=router.id)
+
+    action_obj = dispatch_router_action(
+        isp,
+        router,
+        request.user,
+        "config_push",
+        {"template_key": template_key, "params": clean_params},
+    )
+    write_audit_log(
+        isp,
+        request.user,
+        "router.config_push",
+        router=router,
+        target=template_key,
+        detail=str(clean_params),
+        request=request,
+    )
+    log_staff_action(isp, request.user, f"config push {template_key} on {router.name}", router=router)
+    messages.info(request, f"Config template '{template_key}' queued (backup will be exported first).")
+    return redirect(f"{reverse('panel:router_detail', args=[router.id])}?action={action_obj.id}")
+
+
+@router_manager_required
+@require_POST
+def router_config_rollback(request, router_id, backup_id):
+    from apps.network.router_actions import dispatch_router_action, write_audit_log
+    from apps.tenants.models import RouterConfigBackup
+    from core.security import enforce_request_limit
+
+    blocked = enforce_request_limit(request, "router_config_rollback", limit=15, window=60, json=False)
+    if blocked:
+        return blocked
+
+    isp = current_isp(request)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
+    backup = get_object_or_404(RouterConfigBackup, pk=backup_id, router=router, isp=isp)
+    action_obj = dispatch_router_action(
+        isp,
+        router,
+        request.user,
+        "config_rollback",
+        {"backup_id": str(backup.id)},
+    )
+    write_audit_log(
+        isp,
+        request.user,
+        "router.config_rollback",
+        router=router,
+        target=backup.template_key,
+        detail=f"backup={backup.id}",
+        request=request,
+    )
+    log_staff_action(isp, request.user, f"rollback {backup.template_key} on {router.name}", router=router)
+    messages.info(request, f"Rollback for '{backup.template_key}' queued.")
+    return redirect(f"{reverse('panel:router_detail', args=[router.id])}?action={action_obj.id}")
+
+
+@router_manager_required
+@require_POST
+def router_location(request, router_id):
+    from decimal import Decimal, InvalidOperation
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from apps.network.router_actions import write_audit_log
+    from core.security import enforce_request_limit
+
+    blocked = enforce_request_limit(request, "router_location", limit=30, window=60, json=False)
+    if blocked:
+        return blocked
+
+    isp = current_isp(request)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
+    site_name = (request.POST.get("site_name") or "").strip()[:120]
+    lat_raw = (request.POST.get("latitude") or "").strip()
+    lon_raw = (request.POST.get("longitude") or "").strip()
+
+    try:
+        lat = Decimal(lat_raw) if lat_raw else None
+        lon = Decimal(lon_raw) if lon_raw else None
+    except InvalidOperation:
+        messages.error(request, "Latitude and longitude must be valid decimal numbers.")
+        return redirect("panel:router_detail", router_id=router.id)
+
+    if (lat is None) != (lon is None):
+        messages.error(request, "Provide both latitude and longitude, or leave both blank.")
+        return redirect("panel:router_detail", router_id=router.id)
+
+    router.site_name = site_name
+    router.latitude = lat
+    router.longitude = lon
+    try:
+        router.full_clean(exclude=["install_token"])
+    except DjangoValidationError as exc:
+        msg = "; ".join(sum(exc.message_dict.values(), []))
+        messages.error(request, msg or "Invalid location coordinates.")
+        return redirect("panel:router_detail", router_id=router.id)
+
+    router.save(update_fields=["site_name", "latitude", "longitude"])
+    write_audit_log(
+        isp,
+        request.user,
+        "router.location_update",
+        router=router,
+        target=router.name,
+        detail=f"site={site_name}, lat={lat}, lon={lon}",
+        request=request,
+    )
+    messages.success(request, f"Location saved for {router.name}.")
+    return redirect("panel:router_detail", router_id=router.id)
+
+
+@panel_required
+@require_GET
+def network_map(request):
+    import json
+
+    isp = current_isp(request)
+    routers = visible_routers(request)
+    markers = []
+    for router in routers:
+        if router.latitude is None or router.longitude is None:
+            continue
+        state = router.health_state
+        color = "green" if state == "online" else ("red" if state == "offline" else "grey")
+        markers.append(
+            {
+                "id": str(router.id),
+                "name": router.name,
+                "site": router.site_name or "-",
+                "lat": float(router.latitude),
+                "lng": float(router.longitude),
+                "status": router.health_label,
+                "color": color,
+                "active_users": router.active_users_count,
+                "last_seen": router.last_seen_at.strftime("%d %b %Y, %H:%M") if router.last_seen_at else "Never",
+                "detail_url": reverse("panel:router_detail", args=[router.id]),
+            }
+        )
+    return render(
+        request,
+        "admin/network_map.html",
+        {
+            "active_nav": "network",
+            "isp": isp,
+            "markers_json": json.dumps(markers),
+            "total_routers": routers.count(),
+            "mapped_count": len(markers),
+        },
+    )

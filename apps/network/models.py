@@ -263,3 +263,83 @@ class Voucher(UUIDModel):
 
     def __str__(self):
         return f"{self.code} · {self.package.name}"
+
+
+class Conversation(UUIDModel):
+    """In-portal support chat thread between a hotspot guest and an ISP agent."""
+
+    STATUS = [
+        ("open", "Open"),
+        ("assigned", "Assigned"),
+        ("closed", "Closed"),
+    ]
+
+    isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="conversations")
+    router = models.ForeignKey(
+        "tenants.Router", on_delete=models.SET_NULL, null=True, blank=True, related_name="conversations"
+    )
+    customer = models.ForeignKey(
+        Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="conversations"
+    )
+    mac_address = models.CharField(max_length=17, blank=True, db_index=True)
+    ip_address = models.CharField(max_length=45, blank=True)
+    phone = models.CharField(max_length=24, blank=True)
+    status = models.CharField(max_length=16, choices=STATUS, default="open", db_index=True)
+    assigned_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_conversations",
+    )
+    unread_agent = models.IntegerField(default=0)
+    unread_customer = models.IntegerField(default=0)
+    offline_fallback = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True, db_index=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"Chat {self.mac_address or self.phone or self.id} ({self.status})"
+
+
+class Message(UUIDModel):
+    """Single message inside a support chat Conversation."""
+
+    SENDER_TYPES = [
+        ("customer", "Customer"),
+        ("agent", "Agent"),
+        ("system", "System"),
+    ]
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
+    sender_type = models.CharField(max_length=16, choices=SENDER_TYPES)
+    sender_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    body = models.TextField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.sender_type}: {self.body[:40]}"
+
+
+class QuickReply(UUIDModel):
+    """Editable canned response for support agents."""
+
+    isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="quick_replies")
+    title = models.CharField(max_length=60)
+    body = models.TextField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["title"]
+
+    def __str__(self):
+        return self.title

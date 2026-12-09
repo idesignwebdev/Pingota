@@ -11,7 +11,13 @@ from core.models import UUIDModel
 
 
 class Membership(UUIDModel):
-    ROLE = [("owner", "Owner"), ("staff", "Staff"), ("readonly", "Read only")]
+    ROLE = [
+        ("owner", "Owner"),
+        ("technician", "Technician"),
+        ("staff", "Staff"),
+        ("reseller", "Reseller"),
+        ("readonly", "Read only"),
+    ]
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="membership")
     isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="members")

@@ -59,10 +59,10 @@ class SecurityHeadersMiddleware:
             font = " ".join(settings.CSP_FONT_SRC)
             response["Content-Security-Policy"] = (
                 "default-src 'self'; "
-                f"style-src {style}; "
+                f"style-src {style} https://unpkg.com; "
                 f"font-src {font}; "
-                "img-src 'self' data:; "
-                "script-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: https://*.tile.openstreetmap.org; "
+                "script-src 'self' 'unsafe-inline' https://unpkg.com; "
                 "connect-src 'self'; "
                 "object-src 'none'; "
                 "frame-ancestors 'none'; "

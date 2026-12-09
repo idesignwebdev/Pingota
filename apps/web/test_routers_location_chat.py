@@ -1,0 +1,339 @@
+"""Tests for Router management, Location & Map, and Captive Portal Support Chat."""
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import EmailConfirmed, Membership
+from apps.billing.models import Payment
+from apps.network import mikrotik
+from apps.network.models import AccessGrant, Conversation, Customer, Message, Package, QuickReply, Voucher
+from apps.network.router_actions import dispatch_router_action
+from apps.network.support import build_customer_context, mark_agent_online, sign_chat_token
+from apps.tenants.models import AuditLog, Isp, Router, RouterAction, RouterConfigBackup
+
+User = get_user_model()
+
+
+def _make_operator(isp, username, role):
+    user = User.objects.create_user(username=username, email=f"{username}@example.com", password="Password123!")
+    EmailConfirmed.objects.create(user=user, email=user.email)
+    Membership.objects.create(user=user, isp=isp, role=role)
+    return user
+
+
+class RouterManagementTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.isp = Isp.objects.create(name="TestNet", slug="testnet", status="active")
+        self.owner = _make_operator(self.isp, "owner1", "owner")
+        self.tech = _make_operator(self.isp, "tech1", "technician")
+        self.staff = _make_operator(self.isp, "staff1", "staff")
+        self.reseller = _make_operator(self.isp, "reseller1", "reseller")
+        self.router_a = Router.objects.create(
+            isp=self.isp,
+            name="Core-A",
+            host="10.70.0.2",
+            status="connected",
+            reseller=self.reseller,
+        )
+        self.router_b = Router.objects.create(
+            isp=self.isp,
+            name="Core-B",
+            host="10.70.0.3",
+            status="connected",
+        )
+
+    def test_role_limits_and_reseller_visibility(self):
+        # Reseller sees only their own router on network list
+        self.client.force_login(self.reseller)
+        resp = self.client.get(reverse("panel:network"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Core-A")
+        self.assertNotContains(resp, "Core-B")
+
+        # Staff & Reseller cannot trigger router actions (owner & technician only)
+        for user in (self.staff, self.reseller):
+            self.client.force_login(user)
+            r = self.client.post(
+                reverse("panel:router_action", args=[self.router_a.id]),
+                {"action": "kick_all"},
+            )
+            self.assertEqual(r.status_code, 403)
+
+        # Technician can trigger router action & writes AuditLog
+        self.client.force_login(self.tech)
+        with patch("apps.network.router_actions.dispatch_router_action") as mock_disp:
+            mock_disp.return_value = RouterAction.objects.create(
+                isp=self.isp, router=self.router_a, actor=self.tech, action="kick_all", status="pending"
+            )
+            r = self.client.post(
+                reverse("panel:router_action", args=[self.router_a.id]),
+                {"action": "kick_all"},
+            )
+            self.assertEqual(r.status_code, 302)
+            self.assertTrue(
+                AuditLog.objects.filter(isp=self.isp, router=self.router_a, action="router.kick_all").exists()
+            )
+
+    def test_action_retries_once_on_timeout(self):
+        with patch("apps.network.mikrotik.kick_all_users") as mock_kick:
+            mock_kick.side_effect = [
+                mikrotik.RouterUnreachable("timed out"),
+                mikrotik.RouterResult(ok=True, message="Kicked 3 active user(s)"),
+            ]
+            act = dispatch_router_action(self.isp, self.router_a, self.owner, "kick_all", background=False)
+            self.assertEqual(act.status, "success")
+            self.assertEqual(act.attempts, 2)
+            self.assertIn("Kicked 3", act.result_message)
+
+    def test_config_push_creates_backup_and_rollback_restores(self):
+        with patch("apps.network.mikrotik.export_config_snapshot", return_value={"servers": "1.1.1.1"}), \
+             patch("apps.network.mikrotik.apply_safe_config_template", return_value=mikrotik.RouterResult(ok=True, message="OK")):
+            act = dispatch_router_action(
+                self.isp,
+                self.router_a,
+                self.owner,
+                "config_push",
+                {"template_key": "dns_servers", "params": {"servers": "8.8.8.8"}},
+                background=False,
+            )
+            self.assertEqual(act.status, "success")
+            backup = RouterConfigBackup.objects.get(router=self.router_a)
+            self.assertEqual(backup.snapshot_json, {"servers": "1.1.1.1"})
+
+        with patch("apps.network.mikrotik.restore_config_snapshot", return_value=mikrotik.RouterResult(ok=True, message="Restored")):
+            rb = dispatch_router_action(
+                self.isp,
+                self.router_a,
+                self.owner,
+                "config_rollback",
+                {"backup_id": str(backup.id)},
+                background=False,
+            )
+            self.assertEqual(rb.status, "success")
+            backup.refresh_from_db()
+            self.assertIsNotNone(backup.restored_at)
+
+        # Non-whitelisted template must fail validation
+        with self.assertRaises(ValueError):
+            mikrotik._validate_template_params("raw_ssh_exec", {"cmd": "/system reboot"})
+
+    def test_suspended_router_blocks_portal_with_notice(self):
+        self.router_a.is_suspended = True
+        self.router_a.maintenance_notice = "Upgrading fiber uplink"
+        self.router_a.site_name = "Westlands"
+        self.router_a.save()
+
+        resp = self.client.get(f"/portal/{self.isp.slug}/?router={self.router_a.id}")
+        self.assertEqual(resp.status_code, 403)
+        self.assertContains(resp, "Upgrading fiber uplink", status_code=403)
+
+
+class RouterLocationTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.isp = Isp.objects.create(name="GeoNet", slug="geonet", status="active")
+        self.owner = _make_operator(self.isp, "geoowner", "owner")
+        self.router = Router.objects.create(
+            isp=self.isp, name="Tower-1", host="10.70.0.5", status="connected", last_status="online"
+        )
+
+    def test_coordinate_validation(self):
+        self.router.latitude = Decimal("95.000000")
+        self.router.longitude = Decimal("36.800000")
+        with self.assertRaises(ValidationError):
+            self.router.clean()
+
+    def test_location_save_and_map_view_and_portal_display(self):
+        self.client.force_login(self.owner)
+        resp = self.client.post(
+            reverse("panel:router_location", args=[self.router.id]),
+            {"site_name": "Kasarani Mall", "latitude": "-1.221100", "longitude": "36.896100"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.router.refresh_from_db()
+        self.assertEqual(self.router.site_name, "Kasarani Mall")
+        self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="router.location_update").exists())
+
+        map_resp = self.client.get(reverse("panel:network_map"))
+        self.assertEqual(map_resp.status_code, 200)
+        self.assertContains(map_resp, "Tower-1")
+        self.assertContains(map_resp, "Kasarani Mall")
+
+        # Customer portal shows "Router X, Site Y" only (no coordinates)
+        portal_resp = self.client.get(f"/portal/{self.isp.slug}/?router={self.router.id}")
+        self.assertEqual(portal_resp.status_code, 200)
+        self.assertContains(portal_resp, "Tower-1, Kasarani Mall")
+        self.assertNotContains(portal_resp, "-1.221100")
+
+
+class SupportChatTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.isp = Isp.objects.create(name="ChatNet", slug="chatnet", status="active")
+        self.agent = _make_operator(self.isp, "agent1", "staff")
+        self.router = Router.objects.create(
+            isp=self.isp, name="R-Mall", site_name="CBD", host="10.70.0.8", status="connected"
+        )
+        self.pkg = Package.objects.create(
+            isp=self.isp, name="Daily 24h", price=Decimal("50.00"), duration_minutes=1440
+        )
+        self.customer = Customer.objects.create(
+            isp=self.isp, mac_address="AA:BB:CC:11:22:33", phone="254712345678"
+        )
+        self.grant = AccessGrant.objects.create(
+            isp=self.isp,
+            customer=self.customer,
+            package=self.pkg,
+            router=self.router,
+            state="active",
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(hours=12),
+        )
+        self.payment = Payment.objects.create(
+            isp=self.isp,
+            package=self.pkg,
+            customer=self.customer,
+            grant=self.grant,
+            provider="mpesa",
+            reference="REF-100",
+            mpesa_receipt="QK12XYZ789",
+            amount=Decimal("50.00"),
+            status="paid",
+            paid_at=timezone.now(),
+        )
+
+    def test_customer_context_auto_attached(self):
+        ctx = build_customer_context(
+            self.isp, mac="AA:BB:CC:11:22:33", ip="192.168.88.10", router=self.router
+        )
+        self.assertEqual(ctx["mac"], "AA:BB:CC:11:22:33")
+        self.assertEqual(ctx["ip"], "192.168.88.10")
+        self.assertEqual(ctx["router_name"], "R-Mall")
+        self.assertEqual(ctx["site_name"], "CBD")
+        self.assertEqual(ctx["package_name"], "Daily 24h")
+        self.assertEqual(ctx["session_state"], "active")
+        self.assertEqual(ctx["last_payment"]["mpesa_code"], "QK12XYZ789")
+
+    def test_chat_before_login_and_offline_sms_fallback(self):
+        # Init works before login
+        init_resp = self.client.get(
+            f"/portal/{self.isp.slug}/chat/init/?mac=AA:BB:CC:11:22:33&ip=192.168.88.10&router={self.router.id}"
+        )
+        self.assertEqual(init_resp.status_code, 200)
+        data = init_resp.json()
+        self.assertTrue(data["ok"])
+        self.assertFalse(data["agent_online"])
+        token = data["token"]
+
+        # Offline fallback requires phone number
+        no_phone = self.client.post(
+            f"/portal/{self.isp.slug}/chat/send/",
+            {"token": token, "body": "Help me connect"},
+        )
+        self.assertEqual(no_phone.status_code, 400)
+        self.assertTrue(no_phone.json()["offline_required"])
+
+        # With phone number, creates offline_fallback conversation
+        ok_resp = self.client.post(
+            f"/portal/{self.isp.slug}/chat/send/",
+            {"token": token, "body": "Help me connect", "phone": "254712345678"},
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        conv_id = ok_resp.json()["conversation_id"]
+        conv = Conversation.objects.get(pk=conv_id)
+        self.assertTrue(conv.offline_fallback)
+        self.assertEqual(conv.unread_agent, 1)
+
+        # Agent reply sends SMS and logs AuditLog
+        self.client.force_login(self.agent)
+        with patch("apps.web.support_views.send_sms", return_value=(True, "SMS sent")) as mock_sms:
+            r = self.client.post(
+                reverse("panel:support_reply", args=[conv.id]),
+                {"body": "We have refreshed your session."},
+            )
+            self.assertEqual(r.status_code, 302)
+            mock_sms.assert_called_once()
+            self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="support.sms_reply").exists())
+
+    @override_settings(SECURITY_LIMITS_ENABLED=True)
+    def test_chat_rate_limits_honeypot_and_open_cap(self):
+        mark_agent_online(self.isp.id)
+        token = sign_chat_token(self.isp.id, mac="AA:BB:CC:99:88:77", ip="10.0.0.5", router_id=str(self.router.id))
+
+        # Honeypot blocks spam
+        spam = self.client.post(
+            f"/portal/{self.isp.slug}/chat/send/",
+            {"token": token, "body": "buy stuff", "website": "http://spam.invalid"},
+        )
+        self.assertEqual(spam.status_code, 400)
+
+        # Message length cap
+        too_long = self.client.post(
+            f"/portal/{self.isp.slug}/chat/send/",
+            {"token": token, "body": "x" * 501},
+        )
+        self.assertEqual(too_long.status_code, 400)
+
+        # Open chats per MAC cap (max 2)
+        Conversation.objects.create(isp=self.isp, mac_address="AA:BB:CC:99:88:77", status="open")
+        Conversation.objects.create(isp=self.isp, mac_address="AA:BB:CC:99:88:77", status="assigned")
+        capped = self.client.post(
+            f"/portal/{self.isp.slug}/chat/send/",
+            {"token": token, "body": "Third chat"},
+        )
+        self.assertEqual(capped.status_code, 429)
+
+        # Per-MAC rate limit (10 messages/min)
+        cache.clear()
+        mark_agent_online(self.isp.id)
+        conv = Conversation.objects.filter(isp=self.isp, mac_address="AA:BB:CC:99:88:77").first()
+        for i in range(10):
+            res = self.client.post(
+                f"/portal/{self.isp.slug}/chat/send/",
+                {"token": token, "conversation_id": str(conv.id), "body": f"msg {i}"},
+            )
+            self.assertEqual(res.status_code, 200)
+        limited = self.client.post(
+            f"/portal/{self.isp.slug}/chat/send/",
+            {"token": token, "conversation_id": str(conv.id), "body": "msg 11"},
+        )
+        self.assertEqual(limited.status_code, 429)
+
+    def test_agent_quick_actions_and_audit_log(self):
+        conv = Conversation.objects.create(
+            isp=self.isp,
+            router=self.router,
+            customer=self.customer,
+            mac_address=self.customer.mac_address,
+            phone=self.customer.phone,
+            status="open",
+        )
+        self.client.force_login(self.agent)
+
+        with patch("apps.web.support_views.activate_grant") as mock_act:
+            r1 = self.client.post(reverse("panel:support_reactivate", args=[conv.id]))
+            self.assertEqual(r1.status_code, 302)
+            mock_act.assert_called_once()
+            self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="support.reactivate_user").exists())
+
+        with patch("apps.web.support_views.send_sms", return_value=(True, "SMS sent")):
+            r2 = self.client.post(reverse("panel:support_resend_voucher", args=[conv.id]))
+            self.assertEqual(r2.status_code, 302)
+            self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="support.resend_voucher").exists())
+
+        r3 = self.client.post(
+            reverse("panel:support_check_mpesa", args=[conv.id]),
+            {"mpesa_code": "QK12XYZ789"},
+        )
+        self.assertEqual(r3.status_code, 302)
+        self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="support.check_mpesa").exists())

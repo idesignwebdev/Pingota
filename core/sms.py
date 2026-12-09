@@ -1,0 +1,60 @@
+"""Minimal fail-safe SMS delivery helper for offline chat replies and voucher resends."""
+from __future__ import annotations
+
+import logging
+import os
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+
+def send_sms(phone: str, message: str, *, isp=None) -> tuple[bool, str]:
+    """Send an SMS via Africa's Talking or a configured webhook; never raises."""
+    clean_phone = (phone or "").strip()
+    if not clean_phone:
+        return False, "No phone number provided."
+    text = (message or "").strip()[:480]
+    if not text:
+        return False, "Message is empty."
+
+    at_username = os.environ.get("AT_USERNAME", "").strip()
+    at_api_key = os.environ.get("AT_API_KEY", "").strip()
+    at_sender = os.environ.get("AT_SENDER_ID", "").strip()
+    webhook_url = os.environ.get("SMS_WEBHOOK_URL", "").strip()
+
+    if at_username and at_api_key:
+        try:
+            payload = {"username": at_username, "to": clean_phone, "message": text}
+            if at_sender:
+                payload["from"] = at_sender
+            with httpx.Client(timeout=8.0) as client:
+                resp = client.post(
+                    "https://api.africastalking.com/version1/messaging",
+                    data=payload,
+                    headers={"apiKey": at_api_key, "Accept": "application/json"},
+                )
+            if resp.status_code < 400:
+                return True, f"SMS sent to {clean_phone}"
+            log.warning("Africa's Talking SMS failed: HTTP %s %s", resp.status_code, resp.text[:200])
+            return False, f"SMS gateway returned HTTP {resp.status_code}"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("SMS delivery error: %s", exc)
+            return False, str(exc)[:160]
+
+    if webhook_url:
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                resp = client.post(
+                    webhook_url,
+                    json={"to": clean_phone, "message": text, "isp": getattr(isp, "slug", "")},
+                )
+            if resp.status_code < 400:
+                return True, f"SMS queued via webhook for {clean_phone}"
+            return False, f"SMS webhook returned HTTP {resp.status_code}"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("SMS webhook error: %s", exc)
+            return False, str(exc)[:160]
+
+    log.info("SMS (no gateway configured) to %s: %s", clean_phone, text)
+    return True, f"SMS logged for {clean_phone} (configure AT_USERNAME/AT_API_KEY or SMS_WEBHOOK_URL for live delivery)"

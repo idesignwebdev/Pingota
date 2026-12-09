@@ -1,5 +1,8 @@
 {% extends "admin/base_panel.html" %}
 {% block title %}{{ router.name }} - Pingota{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
 {% block panel %}
 <div class="page-head">
   <div>
@@ -107,6 +110,176 @@
       <button class="btn btn--danger btn--sm" type="submit">Regenerate credentials</button>
     </form>
   </div>
+</div>
+
+<div class="grid-2" style="margin-top:24px">
+  <div class="card">
+    <h3>Router actions</h3>
+    <p class="small">Actions run in the background and retry once on timeout. Every action is recorded in the audit log.</p>
+    <div id="action-status" class="alert alert--warn" style="display:none; margin:12px 0"></div>
+
+    <div class="row" style="gap:8px; flex-wrap:wrap; margin-top:12px">
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+            data-confirm="Enable hotspot server on {{ router.name }}?">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="enable_hotspot">
+        <button class="btn btn--secondary btn--sm" type="submit">Enable hotspot</button>
+      </form>
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+            data-confirm="Disable hotspot server on {{ router.name }}? Active captive portal logins will stop.">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="disable_hotspot">
+        <button class="btn btn--secondary btn--sm" type="submit">Disable hotspot</button>
+      </form>
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+            data-confirm="Kick all active hotspot users on {{ router.name }}?">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="kick_all">
+        <button class="btn btn--danger btn--sm" type="submit">Kick all users</button>
+      </form>
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+            data-confirm="Reboot {{ router.name }}? Customers will be disconnected for 1-2 minutes.">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="reboot">
+        <button class="btn btn--danger btn--sm" type="submit">Reboot router</button>
+      </form>
+    </div>
+
+    <hr style="margin:16px 0; border:0; border-top:1px solid var(--line)">
+    {% if router.is_suspended %}
+      <p class="small"><strong>Suspended:</strong> {{ router.maintenance_notice|default:"Logins are currently blocked on this router's portal." }}</p>
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+            data-confirm="Unsuspend {{ router.name }} and restore portal logins?">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="unsuspend">
+        <button class="btn btn--primary btn--sm" type="submit">Unsuspend router</button>
+      </form>
+    {% else %}
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action stack-8"
+            data-confirm="Suspend {{ router.name }}? This blocks logins and shows a maintenance notice on its portal.">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="suspend">
+        <label class="small" for="maintenance-notice">Suspend router (maintenance notice)</label>
+        <div class="row" style="gap:8px">
+          <input id="maintenance-notice" name="maintenance_notice" type="text" maxlength="240"
+                 placeholder="Scheduled maintenance, back shortly" style="flex:1">
+          <button class="btn btn--danger btn--sm" type="submit">Suspend router</button>
+        </div>
+      </form>
+    {% endif %}
+
+    {% if recent_actions %}
+    <h4 style="margin:16px 0 8px">Recent actions</h4>
+    <ul class="events">
+      {% for act in recent_actions|slice:":5" %}
+        <li>
+          <time>{{ act.created_at|date:"d M H:i" }}</time>
+          <span>
+            <span class="badge {% if act.status == 'success' %}badge--ok{% elif act.status == 'failed' %}badge--danger{% else %}badge--warn{% endif %}">{{ act.get_status_display }}</span>
+            <strong>{{ act.get_action_display }}</strong>
+            {% if act.result_message %}<span class="small">{{ act.result_message }}</span>{% endif %}
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h3>Safe config push &amp; rollback</h3>
+    <p class="small">Only whitelisted config templates are allowed. A timestamped backup is exported before every push.</p>
+    <form method="post" action="{% url 'panel:router_config_push' router.id %}" class="stack-8"
+          data-confirm="Export a backup and push this configuration template to {{ router.name }}?">
+      {% csrf_token %}
+      <label class="small" for="tpl-select">Template</label>
+      <select id="tpl-select" name="template_key" required>
+        {% for key, tpl in safe_templates.items %}
+          <option value="{{ key }}">{{ tpl.label }}</option>
+        {% endfor %}
+      </select>
+      <div class="tpl-fields" data-tpl="hotspot_timeouts">
+        <label class="small">Idle timeout (e.g. 5m)</label>
+        <input name="idle_timeout" type="text" value="5m" placeholder="5m">
+        <label class="small" style="margin-top:6px; display:block">Keepalive timeout (e.g. 2m)</label>
+        <input name="keepalive_timeout" type="text" value="2m" placeholder="2m">
+      </div>
+      <div class="tpl-fields" data-tpl="hotspot_shared_users" style="display:none">
+        <label class="small">Shared users (1-20)</label>
+        <input name="shared_users" type="number" min="1" max="20" value="1">
+      </div>
+      <div class="tpl-fields" data-tpl="dns_servers" style="display:none">
+        <label class="small">DNS servers (comma-separated IPs)</label>
+        <input name="servers" type="text" value="1.1.1.1,8.8.8.8" placeholder="1.1.1.1,8.8.8.8">
+      </div>
+      <div class="tpl-fields" data-tpl="walled_garden_portal" style="display:none">
+        <label class="small">Allowed hostname</label>
+        <input name="dst_host" type="text" placeholder="portal.example.com">
+      </div>
+      <button class="btn btn--primary btn--sm" type="submit" style="margin-top:8px">Backup &amp; push config</button>
+    </form>
+
+    {% if backups %}
+    <h4 style="margin:16px 0 8px">Config backups</h4>
+    <ul class="events">
+      {% for bk in backups|slice:":5" %}
+        <li>
+          <time>{{ bk.created_at|date:"d M H:i" }}</time>
+          <span class="row-between" style="flex:1; gap:8px">
+            <span class="small mono">{{ bk.template_key }}{% if bk.restored_at %} (restored){% endif %}</span>
+            <form method="post" action="{% url 'panel:router_config_rollback' router.id bk.id %}"
+                  data-confirm="Roll back {{ router.name }} to backup from {{ bk.created_at|date:'d M H:i' }}?">
+              {% csrf_token %}
+              <button class="btn btn--secondary btn--sm" type="submit">Rollback</button>
+            </form>
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card" style="margin-top:24px">
+  <h3>Location</h3>
+  <p class="small">Set the site name and coordinates, or click on the map to pick a pin.</p>
+  <form method="post" action="{% url 'panel:router_location' router.id %}" class="grid-2" style="gap:16px; margin-top:12px">
+    {% csrf_token %}
+    <div class="stack-8">
+      <label class="small" for="site-name">Site name</label>
+      <input id="site-name" name="site_name" type="text" maxlength="120" value="{{ router.site_name }}" placeholder="e.g. Westlands Mall">
+      <div class="row" style="gap:8px">
+        <div style="flex:1">
+          <label class="small" for="lat-input">Latitude (-90 to 90)</label>
+          <input id="lat-input" name="latitude" type="text" value="{{ router.latitude|default_if_none:'' }}" placeholder="-1.286389">
+        </div>
+        <div style="flex:1">
+          <label class="small" for="lng-input">Longitude (-180 to 180)</label>
+          <input id="lng-input" name="longitude" type="text" value="{{ router.longitude|default_if_none:'' }}" placeholder="36.817223">
+        </div>
+      </div>
+      <div>
+        <button class="btn btn--primary btn--sm" type="submit">Save location</button>
+      </div>
+    </div>
+    <div id="router-picker-map" style="height:220px; border-radius:8px; border:1px solid var(--line)"></div>
+  </form>
+</div>
+
+<div class="card" style="margin-top:24px">
+  <h3 style="margin-bottom:8px">Audit log</h3>
+  <ul class="events">
+    {% for entry in audit_logs %}
+      <li>
+        <time>{{ entry.created_at|date:"d M H:i" }}</time>
+        <span>
+          <span class="badge badge--info">{{ entry.action }}</span>
+          <span class="small">{{ entry.actor.username|default:"system" }}{% if entry.detail %} · {{ entry.detail }}{% endif %}</span>
+        </span>
+      </li>
+    {% empty %}
+      <li><time>-</time><span class="muted">No audit entries for this router yet.</span></li>
+    {% endfor %}
+  </ul>
 </div>
 
 <div class="card" style="margin-top:24px">
@@ -218,6 +391,93 @@
     }
 
     window.setTimeout(tick, 3000);
+  })();
+
+  // Template selector & live background action poller
+  (function () {
+    var select = document.getElementById('tpl-select');
+    if (select) {
+      var toggle = function () {
+        document.querySelectorAll('.tpl-fields').forEach(function (el) {
+          el.style.display = el.getAttribute('data-tpl') === select.value ? '' : 'none';
+        });
+      };
+      select.addEventListener('change', toggle);
+      toggle();
+    }
+
+    var box = document.getElementById('action-status');
+    function pollAction(url) {
+      if (!box) return;
+      box.style.display = 'block';
+      box.className = 'alert alert--warn';
+      box.textContent = 'Running action on router...';
+      var tries = 0;
+      function step() {
+        tries += 1;
+        fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data.status === 'success') {
+              box.className = 'alert alert--ok';
+              box.textContent = data.result_message || 'Action succeeded.';
+              return;
+            }
+            if (data.status === 'failed') {
+              box.className = 'alert alert--err';
+              box.textContent = data.result_message || 'Action failed.';
+              return;
+            }
+            if (tries < 30) window.setTimeout(step, 1500);
+          })
+          .catch(function () {
+            if (tries < 10) window.setTimeout(step, 2000);
+          });
+      }
+      step();
+    }
+
+    document.querySelectorAll('.js-router-action').forEach(function (form) {
+      form.addEventListener('submit', function (e) {
+        if (form.dataset.confirm && form.dataset.confirmed !== 'true') return;
+        e.preventDefault();
+        fetch(form.action, {
+          method: 'POST',
+          body: new FormData(form),
+          headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.state_url) pollAction(data.state_url);
+          });
+      });
+    });
+  })();
+</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+  (function () {
+    var el = document.getElementById('router-picker-map');
+    if (!el || typeof L === 'undefined') return;
+    var latInput = document.getElementById('lat-input');
+    var lngInput = document.getElementById('lng-input');
+    var initLat = parseFloat(latInput && latInput.value) || -1.286389;
+    var initLng = parseFloat(lngInput && lngInput.value) || 36.817223;
+    var hasPin = !!(latInput && latInput.value && lngInput && lngInput.value);
+    var map = L.map(el).setView([initLat, initLng], hasPin ? 14 : 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    var pin = hasPin ? L.marker([initLat, initLng]).addTo(map) : null;
+    map.on('click', function (e) {
+      var lat = e.latlng.lat.toFixed(6);
+      var lng = e.latlng.lng.toFixed(6);
+      if (latInput) latInput.value = lat;
+      if (lngInput) lngInput.value = lng;
+      if (pin) pin.setLatLng(e.latlng);
+      else pin = L.marker(e.latlng).addTo(map);
+    });
   })();
 </script>
 {% endblock %}

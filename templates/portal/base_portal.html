@@ -20,7 +20,11 @@
           {% include "partials/logo.svg" %}
           <span>{{ isp.name }}</span>
         </div>
-        {% if isp.support_phone %}
+        {% if request.portal_router %}
+          <span class="portal__brand-sub" style="color:var(--ink-muted)">
+            {{ request.portal_router.name }}{% if request.portal_router.site_name %}, {{ request.portal_router.site_name }}{% endif %}
+          </span>
+        {% elif isp.support_phone %}
           <a class="portal__brand-sub" href="tel:{{ isp.support_phone }}">Tap to call or text {{ isp.support_phone }}</a>
         {% else %}
           <span class="portal__brand-sub" style="color:var(--ink-muted)">Instant Wi-Fi access</span>
@@ -38,4 +42,153 @@
     <p class="portal__help">Need help? Call <a href="tel:{{ isp.support_phone }}">{{ isp.support_phone }}</a></p>
   {% endif %}
 </div>
+
+{% if isp %}
+<div id="pingota-chat-root"
+     data-init-url="{% url 'portal:chat_init' isp.slug %}"
+     data-send-url="{% url 'portal:chat_send' isp.slug %}"
+     data-poll-url="{% url 'portal:chat_poll' isp.slug %}"
+     style="position:fixed; right:16px; bottom:16px; z-index:999; font-family:var(--font-text)">
+  <button id="pc-toggle" type="button"
+          style="background:#1C1917; color:#FBF6EC; border:2px solid #F28C28; border-radius:999px; padding:10px 16px; font-weight:600; cursor:pointer; box-shadow:0 8px 24px rgba(20,33,61,0.28)">
+    Support Chat
+  </button>
+  <div id="pc-panel" style="display:none; width:310px; max-width:calc(100vw - 32px); background:#1C1917; color:#FBF6EC; border:1px solid #F28C28; border-radius:12px; overflow:hidden; box-shadow:0 16px 40px rgba(0,0,0,0.35); margin-top:8px">
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#292524; border-bottom:1px solid rgba(251,246,236,0.12)">
+      <div>
+        <strong style="font-size:14px">{{ isp.name }} Support</strong>
+        <div id="pc-status" style="font-size:11px; color:#F28C28">Connecting...</div>
+      </div>
+      <button id="pc-close" type="button" aria-label="Close chat" style="background:none; border:0; color:#FBF6EC; font-size:18px; cursor:pointer">&times;</button>
+    </div>
+    <div id="pc-messages" style="height:220px; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:8px; font-size:13px"></div>
+    <form id="pc-form" style="padding:10px; border-top:1px solid rgba(251,246,236,0.12); display:flex; flex-direction:column; gap:6px">
+      <input type="text" name="website" tabindex="-1" autocomplete="off" style="display:none">
+      <input id="pc-phone" type="tel" name="phone" maxlength="24" placeholder="Phone number for SMS reply" style="display:none; padding:7px 10px; border-radius:6px; border:1px solid #44403C; background:#292524; color:#FBF6EC; font-size:13px">
+      <div style="display:flex; gap:6px">
+        <input id="pc-body" type="text" name="body" maxlength="500" required placeholder="Type your message..." style="flex:1; padding:7px 10px; border-radius:6px; border:1px solid #44403C; background:#292524; color:#FBF6EC; font-size:13px">
+        <button type="submit" style="background:#F28C28; color:#1C1917; border:0; border-radius:6px; padding:7px 12px; font-weight:600; cursor:pointer">Send</button>
+      </div>
+      <div id="pc-error" style="display:none; font-size:11px; color:#FCA5A5"></div>
+    </form>
+  </div>
+</div>
+<script>
+  (function () {
+    var root = document.getElementById('pingota-chat-root');
+    if (!root) return;
+    var toggle = document.getElementById('pc-toggle');
+    var panel = document.getElementById('pc-panel');
+    var closeBtn = document.getElementById('pc-close');
+    var msgsEl = document.getElementById('pc-messages');
+    var statusEl = document.getElementById('pc-status');
+    var form = document.getElementById('pc-form');
+    var phoneEl = document.getElementById('pc-phone');
+    var bodyEl = document.getElementById('pc-body');
+    var errEl = document.getElementById('pc-error');
+    var state = { token: sessionStorage.getItem('pingota_chat_token') || '', convId: sessionStorage.getItem('pingota_chat_conv') || '', lastTs: '', polling: false };
+
+    function getCsrf() {
+      var m = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    }
+    function appendMessage(m) {
+      var row = document.createElement('div');
+      row.style.alignSelf = m.sender_type === 'customer' ? 'flex-end' : (m.sender_type === 'system' ? 'center' : 'flex-start');
+      row.style.maxWidth = '85%';
+      row.style.padding = '6px 10px';
+      row.style.borderRadius = '8px';
+      if (m.sender_type === 'customer') {
+        row.style.background = '#F28C28';
+        row.style.color = '#1C1917';
+      } else if (m.sender_type === 'system') {
+        row.style.background = '#292524';
+        row.style.color = '#D6D3D1';
+        row.style.fontSize = '11px';
+      } else {
+        row.style.background = '#292524';
+        row.style.color = '#FBF6EC';
+      }
+      var txt = document.createElement('div');
+      txt.textContent = m.body;
+      row.appendChild(txt);
+      msgsEl.appendChild(row);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+      if (m.created_at) state.lastTs = m.created_at;
+    }
+    function setOnlineUI(online) {
+      statusEl.textContent = online ? 'Agent online' : 'Offline — leave phone for SMS reply';
+      phoneEl.style.display = online ? 'none' : 'block';
+    }
+    function initChat() {
+      var qs = window.location.search || '';
+      var url = root.getAttribute('data-init-url') + (qs ? qs + '&' : '?') + 'conversation_id=' + encodeURIComponent(state.convId);
+      fetch(url, { headers: { 'X-Chat-Token': state.token }, cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data || !data.ok) return;
+          state.token = data.token;
+          sessionStorage.setItem('pingota_chat_token', data.token);
+          if (data.conversation_id) {
+            state.convId = data.conversation_id;
+            sessionStorage.setItem('pingota_chat_conv', data.conversation_id);
+          }
+          setOnlineUI(data.agent_online);
+          msgsEl.innerHTML = '';
+          (data.messages || []).forEach(appendMessage);
+          if (!state.polling) { state.polling = true; poll(); }
+        });
+    }
+    function poll() {
+      if (panel.style.display === 'none') { state.polling = false; return; }
+      var url = root.getAttribute('data-poll-url') + '?wait=1&conversation_id=' + encodeURIComponent(state.convId) + '&after=' + encodeURIComponent(state.lastTs);
+      fetch(url, { headers: { 'X-Chat-Token': state.token }, cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data && data.ok) {
+            setOnlineUI(data.agent_online);
+            (data.messages || []).forEach(appendMessage);
+          }
+          window.setTimeout(poll, 1500);
+        })
+        .catch(function () { window.setTimeout(poll, 4000); });
+    }
+    toggle.addEventListener('click', function () {
+      var open = panel.style.display === 'none';
+      panel.style.display = open ? 'block' : 'none';
+      if (open) initChat();
+    });
+    closeBtn.addEventListener('click', function () { panel.style.display = 'none'; });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      errEl.style.display = 'none';
+      var fd = new FormData(form);
+      fd.append('token', state.token);
+      if (state.convId) fd.append('conversation_id', state.convId);
+      fetch(root.getAttribute('data-send-url'), {
+        method: 'POST',
+        body: fd,
+        headers: { 'X-CSRFToken': getCsrf(), 'X-Chat-Token': state.token }
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data || !data.ok) {
+            errEl.textContent = (data && data.error) || 'Could not send message.';
+            errEl.style.display = 'block';
+            if (data && data.offline_required) phoneEl.style.display = 'block';
+            return;
+          }
+          state.convId = data.conversation_id;
+          sessionStorage.setItem('pingota_chat_conv', data.conversation_id);
+          bodyEl.value = '';
+          appendMessage(data.message);
+        })
+        .catch(function () {
+          errEl.textContent = 'Network error. Please try again.';
+          errEl.style.display = 'block';
+        });
+    });
+  })();
+</script>
+{% endif %}
 {% endblock %}

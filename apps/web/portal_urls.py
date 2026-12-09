@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.web import portal_views
+from apps.web import chat_views, portal_views
 
 app_name = "portal"
 
@@ -19,4 +19,8 @@ urlpatterns = [
     path("<slug:isp_slug>/voucher/state/<uuid:grant_id>/", portal_views.voucher_state, name="voucher_state"),
     path("<slug:isp_slug>/reconcile/", portal_views.reconcile, name="reconcile"),
     path("<slug:isp_slug>/pppoe/", portal_views.pppoe_checkout, name="pppoe"),
+    # Support chat widget (works before login)
+    path("<slug:isp_slug>/chat/init/", chat_views.chat_init, name="chat_init"),
+    path("<slug:isp_slug>/chat/send/", chat_views.chat_send, name="chat_send"),
+    path("<slug:isp_slug>/chat/poll/", chat_views.chat_poll, name="chat_poll"),
 ]

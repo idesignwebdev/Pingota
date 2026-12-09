@@ -1,0 +1,62 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}Network Map - Pingota{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>Router Map</h1>
+    <p class="muted">{{ mapped_count }} of {{ total_routers }} router(s) placed on the map. Green = online, red = offline, grey = suspended/other.</p>
+  </div>
+  <div class="row" style="gap:8px">
+    <a class="btn btn--secondary btn--sm" href="{% url 'panel:network' %}">List view</a>
+  </div>
+</div>
+
+<div class="card">
+  <div id="network-map" style="height:480px; border-radius:8px; border:1px solid var(--line)"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+  (function () {
+    var markers = {{ markers_json|safe }};
+    var map = L.map('network-map').setView([-1.286389, 36.817223], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    function esc(v) {
+      var d = document.createElement('div');
+      d.textContent = v == null ? '' : String(v);
+      return d.innerHTML;
+    }
+
+    var colorMap = { green: '#16a34a', red: '#dc2626', grey: '#6b7280' };
+    var bounds = [];
+    markers.forEach(function (m) {
+      var fill = colorMap[m.color] || '#6b7280';
+      var marker = L.circleMarker([m.lat, m.lng], {
+        radius: 9,
+        color: '#14213D',
+        weight: 2,
+        fillColor: fill,
+        fillOpacity: 0.9
+      }).addTo(map);
+      var html =
+        '<strong>' + esc(m.name) + '</strong><br>' +
+        'Site: ' + esc(m.site) + '<br>' +
+        'Status: ' + esc(m.status) + '<br>' +
+        'Active users: ' + esc(m.active_users) + '<br>' +
+        'Last seen: ' + esc(m.last_seen);
+      marker.bindPopup(html);
+      bounds.push([m.lat, m.lng]);
+    });
+    if (bounds.length) {
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+    }
+  })();
+</script>
+{% endblock %}

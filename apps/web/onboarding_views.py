@@ -14,14 +14,14 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.network import mikrotik, onboarding
 from apps.network.tunguard import TunGuardError
 from apps.network.models import SessionEvent
-from apps.tenants.models import Router
-from apps.web.admin_views import current_isp, staff_required
+from apps.tenants.models import AuditLog, Router, RouterAction, RouterConfigBackup
+from apps.web.admin_views import current_isp, router_manager_required, visible_routers
 from core.security import rate_limit
 
 log = logging.getLogger(__name__)
 
 
-@staff_required
+@router_manager_required
 @require_POST
 def add_router(request):
     isp = current_isp(request)
@@ -63,11 +63,11 @@ def add_router(request):
     return redirect("panel:router_detail", router_id=router.id)
 
 
-@staff_required
+@router_manager_required
 @require_GET
 def router_detail(request, router_id):
     isp = current_isp(request)
-    router = get_object_or_404(Router, pk=router_id, isp=isp)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
     script, script_error = "", ""
     if router.status != "connected":
         try:
@@ -86,27 +86,31 @@ def router_detail(request, router_id):
             "tunnel_host": settings.ROUTER_TUNNEL_HOST,
             "tunnel_port": settings.ROUTER_TUNNEL_PORT,
             "events": SessionEvent.objects.filter(router=router)[:10],
+            "safe_templates": mikrotik.SAFE_CONFIG_TEMPLATES,
+            "backups": RouterConfigBackup.objects.filter(router=router)[:10],
+            "recent_actions": RouterAction.objects.filter(router=router)[:10],
+            "audit_logs": AuditLog.objects.filter(router=router)[:10],
         },
     )
 
 
-@staff_required
+@router_manager_required
 @require_GET
 def router_state(request, router_id):
     """What the install page polls while it waits for the router's report."""
     isp = current_isp(request)
-    router = get_object_or_404(Router, pk=router_id, isp=isp)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
     return JsonResponse(
         {"health_state": router.health_state},
         headers={"Cache-Control": "no-store"},
     )
 
 
-@staff_required
+@router_manager_required
 @require_POST
 def regenerate(request, router_id):
     isp = current_isp(request)
-    router = get_object_or_404(Router, pk=router_id, isp=isp)
+    router = get_object_or_404(visible_routers(request), pk=router_id)
     was_connected = router.status == "connected"
     old_public_key = router.tunnel_public_key
     onboarding.provision_identity(router)

@@ -28,7 +28,7 @@ from apps.billing.models import Payment
 from apps.billing.service import mac_from_request
 from apps.network.mikrotik import hotspot_user_name, normalise_mac
 from apps.network.models import AccessGrant, Package
-from apps.tenants.models import Isp
+from apps.tenants.models import Isp, Router
 from core.security import enforce_identifier_limit, enforce_request_limit
 
 
@@ -84,8 +84,35 @@ def _resolve(request, isp_slug=None) -> Isp:
     return isp
 
 
-def _suspended_page(request, isp: Isp):
-    return render(request, "portal/suspended.html", {"isp": isp}, status=403)
+def _portal_router(request, isp: Isp) -> Router | None:
+    """Resolve the hotspot router from MikroTik redirect params or session."""
+    raw = (
+        request.GET.get("router")
+        or request.GET.get("router_id")
+        or request.GET.get("identity")
+        or request.GET.get("nasid")
+        or ""
+    ).strip()[:80]
+    router = None
+    if raw:
+        try:
+            import uuid as _uuid
+
+            _uuid.UUID(raw)
+            router = Router.objects.filter(isp=isp, pk=raw).first()
+        except ValueError:
+            router = Router.objects.filter(isp=isp, name__iexact=raw).first()
+        if router is not None:
+            request.session["portal_router_id"] = str(router.pk)
+            return router
+    saved_id = request.session.get("portal_router_id")
+    if saved_id:
+        router = Router.objects.filter(isp=isp, pk=saved_id).first()
+    return router
+
+
+def _suspended_page(request, isp: Isp, router: Router | None = None):
+    return render(request, "portal/suspended.html", {"isp": isp, "router": router}, status=403)
 
 
 def portal_access(view):
@@ -96,6 +123,10 @@ def portal_access(view):
         isp = _resolve(request, isp_slug)
         if isp.service_suspended:
             return _suspended_page(request, isp)
+        router = _portal_router(request, isp)
+        request.portal_router = router
+        if router is not None and router.is_suspended:
+            return _suspended_page(request, isp, router=router)
         return view(request, isp, **kwargs)
 
     return wrapper
@@ -109,6 +140,16 @@ def portal_access_json(view):
         isp = _resolve(request, isp_slug)
         if isp.service_suspended:
             return JsonResponse({"status": "paused"}, status=503)
+        router = _portal_router(request, isp)
+        request.portal_router = router
+        if router is not None and router.is_suspended:
+            return JsonResponse(
+                {
+                    "status": "maintenance",
+                    "message": router.maintenance_notice or "Router suspended for maintenance.",
+                },
+                status=503,
+            )
         return view(request, isp, **kwargs)
 
     return wrapper
@@ -861,7 +902,7 @@ def hotspot_login(request, isp_slug):
     isp = get_object_or_404(Isp, slug=isp_slug)
     portal_url = (
         f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/"
-        "?mac=$(mac)&link-login-only=$(link-login-only)&link-orig=$(link-orig)"
+        "?mac=$(mac)&ip=$(ip)&router=$(identity)&link-login-only=$(link-login-only)&link-orig=$(link-orig)"
     )
     response = render(
         request, "portal/hotspot_login.html", {"isp": isp, "portal_url": portal_url}

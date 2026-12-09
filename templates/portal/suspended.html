@@ -3,13 +3,22 @@
 
 {% block portal %}
 <div class="portal__lead">
-  <h1>The Wi-Fi is paused</h1>
-  <p class="lede">{{ isp.name }} is not taking new passes right now.</p>
+  {% if router and router.is_suspended %}
+    <h1>Router under maintenance</h1>
+    <p class="lede">{{ router.name }}{% if router.site_name %}, {{ router.site_name }}{% endif %}</p>
+  {% else %}
+    <h1>The Wi-Fi is paused</h1>
+    <p class="lede">{{ isp.name }} is not taking new passes right now.</p>
+  {% endif %}
 </div>
 
 <div class="alert alert--warn" style="margin:20px 0">
   <span class="alert__label">What this means</span>
-  Passes and sign-in are unavailable right now.
+  {% if router and router.is_suspended %}
+    {{ router.maintenance_notice|default:"Logins on this hotspot are temporarily suspended for maintenance." }}
+  {% else %}
+    Passes and sign-in are unavailable right now.
+  {% endif %}
 </div>
 
 <a class="btn btn--secondary btn--block" href="/">Back to Pingota</a>
