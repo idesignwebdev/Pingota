@@ -30,6 +30,18 @@ class VerificationError(RuntimeError):
     """The link cannot be used; the message is safe to show to the user."""
 
 
+class ResendThrottled(VerificationError):
+    """A fresh link was issued too recently.
+
+    ``retry_after`` is the remaining cooldown in seconds, so the view can send
+    a ``Retry-After`` header and keep the button disabled for the right time.
+    """
+
+    def __init__(self, message: str, retry_after: int):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -93,17 +105,28 @@ def confirm(user, raw: str) -> None:
     mark_verified(user)
 
 
+def resend_cooldown_left(user, *, cooldown: int = 60) -> int:
+    """Seconds still to wait before another link may be issued for ``user``."""
+    latest = EmailVerification.objects.filter(user=user).order_by("-created_at").first()
+    if latest is None:
+        return 0
+    elapsed = (timezone.now() - latest.created_at).total_seconds()
+    return max(0, int(cooldown - elapsed + 0.999))
+
+
 def resend(user, *, cooldown: int = 60) -> str:
     """Issue a new link unless one was sent within ``cooldown`` seconds.
 
-    Raises :class:`VerificationError` when throttled so the view can say "wait a
-    minute" instead of pretending it sent something.
+    Raises :class:`ResendThrottled` when throttled so the view can keep the
+    button disabled for the remaining seconds and still answer identically for
+    an address that has no account.
     """
     if is_verified(user):
         return ""
-    latest = EmailVerification.objects.filter(user=user).order_by("-created_at").first()
-    if latest and (timezone.now() - latest.created_at).total_seconds() < cooldown:
-        raise VerificationError(
-            "We just sent a confirmation email. Check your inbox, or wait a minute before asking again."
+    left = resend_cooldown_left(user, cooldown=cooldown)
+    if left:
+        raise ResendThrottled(
+            "We just sent a confirmation email. Check your inbox, or wait a minute before asking again.",
+            left,
         )
     return issue(user, replace=True)

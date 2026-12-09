@@ -105,18 +105,25 @@ class Command(BaseCommand):
             created.append(package)
 
         User = get_user_model()
-        operator, created_user = User.objects.get_or_create(
+        operator, _ = User.objects.get_or_create(
             username="operator", defaults={"email": "ops@kondele.example"}
         )
-        if created_user:
-            operator.set_password("changeme123")
-            operator.save(update_fields=["password"])
+        # This command prints the demo password below, so make it true even on
+        # a re-run; leaving an old password in place made the printed login
+        # look broken.
+        operator.set_password("changeme123")
+        operator.save(update_fields=["password"])
         if operator.is_staff:
             # The demo operator belongs to one ISP; staff access would expose
             # the platform admin across tenants.
             operator.is_staff = False
             operator.save(update_fields=["is_staff"])
         Membership.objects.get_or_create(user=operator, defaults={"isp": isp, "role": "owner"})
+        # The demo operator never receives a signup mail; treat the seeded
+        # login as confirmed so the printed credentials actually work.
+        from apps.accounts import verification
+
+        verification.mark_verified(operator)
 
         now = timezone.now()
         macs = [

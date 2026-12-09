@@ -480,7 +480,7 @@ class SelfServiceSignupTests(TestCase):
         isp = Isp.objects.get(name="Kondele Fibre")
         self.assertEqual(isp.alert_email, "backup@gmail.com")
 
-    def test_existing_email_is_rejected_without_creating_a_tenant(self):
+    def test_existing_email_gets_the_same_page_without_creating_a_tenant(self):
         get_user_model().objects.create_user(
             username="amina@example.com", password="old-password-123"
         )
@@ -489,14 +489,16 @@ class SelfServiceSignupTests(TestCase):
             "/signup/", self.payload(email="AMINA@example.com")
         )
 
-        self.assertEqual(response.status_code, 400)
-        self.assertContains(
-            response,
-            "An account with this email already exists. Sign in instead.",
-            status_code=400,
-        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Check your email")
+        self.assertNotContains(response, "already exists")
         self.assertFalse(Isp.objects.filter(name="Kondele Fibre").exists())
         self.assertFalse(SignupRequest.objects.exists())
+        # The unconfirmed existing login gets a fresh link, not a duplicate.
+        self.assertEqual(
+            get_user_model().objects.filter(username__iexact="amina@example.com").count(),
+            1,
+        )
 
     def test_platform_email_cannot_create_a_network(self):
         get_user_model().objects.create_superuser(
@@ -509,8 +511,9 @@ class SelfServiceSignupTests(TestCase):
             "/signup/", self.payload(email="platform@example.com")
         )
 
-        self.assertEqual(response.status_code, 400)
-        self.assertContains(response, "already exists", status_code=400)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Check your email")
+        self.assertNotContains(response, "already exists")
         self.assertFalse(Isp.objects.exists())
         self.assertFalse(SignupRequest.objects.exists())
 

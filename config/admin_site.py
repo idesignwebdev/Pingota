@@ -23,6 +23,8 @@ class PingotaAdminSite(AdminSite):
             return blocked
 
         response = super().login(request, extra_context)
+        if getattr(request, "email_unconfirmed", False) and hasattr(response, "context_data"):
+            response.context_data["unconfirmed"] = True
         return finish_login(
             request,
             response,

@@ -173,6 +173,25 @@ def _memory_get(key: str) -> tuple[int, float]:
         return count, expires_at
 
 
+def _cache_incr(key: str, window: int) -> int:
+    """Atomically add one to a fixed-window bucket on the shared cache.
+
+    ``cache.add`` is atomic, so exactly one worker creates the bucket. Every
+    later worker uses ``cache.incr``, which Redis and the database cache both
+    implement as a single atomic operation. If a bucket expires between the two
+    calls, recreate it instead of failing open into the in-process fallback.
+    """
+    ttl = window + 1
+    if cache.add(key, 1, ttl):
+        return 1
+    try:
+        return int(cache.incr(key))
+    except ValueError:
+        if cache.add(key, 1, ttl):
+            return 1
+        return int(cache.incr(key))
+
+
 def check_rate_limit(
     request,
     scope: str,
@@ -180,12 +199,14 @@ def check_rate_limit(
     window: int,
     *,
     identifier: str = "",
+    reason: str = "",
 ) -> tuple[bool, int]:
-    """Count this request against ``scope`` for the client IP.
+    """Count this request against ``scope`` for the client IP or identifier.
 
     Returns ``(allowed, retry_after_seconds)``. The counter is a fixed window
     keyed to the interval, so every worker increments the same bucket and the
-    whole budget rolls over together.
+    whole budget rolls over together. ``identifier`` keys the budget to a
+    recipient, phone or device instead of the (often shared) client IP.
     """
     if not _limits_enabled():
         return True, 0
@@ -198,22 +219,23 @@ def check_rate_limit(
     retry_after = max(1, int(window - (now % window)))
 
     try:
-        if cache.add(key, 1, window + 1):
-            count = 1
-        else:
-            count = cache.incr(key)
+        count = _cache_incr(key, window)
     except Exception as exc:  # Redis down or cache backend misconfigured
         _warn_cache_failure(exc)
         count = _memory_incr(key, now + window + 1)
 
     if count > limit:
         log.warning(
-            "rate_limit scope=%s ip=%s count=%s limit=%s window=%s path=%s",
+            "rate_limit scope=%s key_type=%s ip=%s count=%s limit=%s window=%s "
+            "retry_after=%s reason=%s path=%s",
             scope,
+            "identifier" if identifier else "ip",
             ip,
             count,
             limit,
             window,
+            retry_after,
+            reason or "budget exhausted",
             getattr(request, "path", ""),
         )
         return False, retry_after
@@ -273,8 +295,13 @@ def enforce_identifier_limit(
     json: bool = False,
     retry_url: str = "",
     retry_label: str = "",
+    reason: str = "",
 ):
-    """Global per-identifier rate limit independent of client IP (e.g. phone number)."""
+    """Per-identifier limit independent of client IP (e.g. phone or email).
+
+    Many Kenyan subscribers share one public address behind CGNAT, so a budget
+    keyed to the recipient is often fairer than one keyed to the IP.
+    """
     if not _limits_enabled():
         return None
     now = time.time()
@@ -282,15 +309,22 @@ def enforce_identifier_limit(
     key = f"rl_id:{scope}:{_hash(identifier)}:{bucket}"
     retry_after = max(1, int(window - (now % window)))
     try:
-        if cache.add(key, 1, window + 1):
-            count = 1
-        else:
-            count = cache.incr(key)
+        count = _cache_incr(key, window)
     except Exception as exc:
         _warn_cache_failure(exc)
         count = _memory_incr(key, now + window + 1)
     if count > limit:
-        log.warning("identifier_rate_limit scope=%s count=%s limit=%s window=%s", scope, count, limit, window)
+        log.warning(
+            "rate_limit scope=%s key_type=identifier count=%s limit=%s window=%s "
+            "retry_after=%s reason=%s path=%s",
+            scope,
+            count,
+            limit,
+            window,
+            retry_after,
+            reason or "recipient budget exhausted",
+            getattr(request, "path", ""),
+        )
         return rate_limited(
             request,
             retry_after,
@@ -315,10 +349,11 @@ def enforce_request_limit(
     json: bool = False,
     retry_url: str = "",
     retry_label: str = "",
+    reason: str = "",
 ):
     """Return a 429 response when the budget is spent, otherwise ``None``."""
     allowed, retry_after = check_rate_limit(
-        request, scope, limit, window, identifier=identifier
+        request, scope, limit, window, identifier=identifier, reason=reason
     )
     if allowed:
         return None
@@ -412,10 +447,14 @@ def _bf_record(kind: str, account: str, ip: str) -> tuple[int, int]:
             if not expires_at:
                 expires_at = now + cfg["window"]
                 cache.set(f"{key}:exp", expires_at, cfg["window"])
-        if count >= cfg["lockout_at"]:
+        if count == cfg["lockout_at"]:
+            # Start the pause once. A later attempt inside the pause must not
+            # push its end further away, or the wait never finishes.
             expires_at = now + cfg["lockout"]
             cache.touch(key, cfg["lockout"])
             cache.set(f"{key}:exp", expires_at, cfg["lockout"])
+        elif count > cfg["lockout_at"]:
+            expires_at = cache.get(f"{key}:exp") or expires_at
         return count, max(1, int(float(expires_at) - now))
     except Exception as exc:
         _warn_cache_failure(exc)
@@ -425,7 +464,8 @@ def _bf_record(kind: str, account: str, ip: str) -> tuple[int, int]:
         if expires_at <= now:
             count, expires_at = 0, now + cfg["window"]
         count += 1
-        if count >= cfg["lockout_at"]:
+        if count == cfg["lockout_at"]:
+            # The end of the pause is fixed; see the cache branch above.
             expires_at = now + cfg["lockout"]
         _MEMORY[key] = (count, expires_at)
         return count, max(1, int(expires_at - now))
@@ -510,6 +550,33 @@ def brute_force_clear(kind: str, account: str, ip: str) -> None:
         _MEMORY.pop(key, None)
 
 
+def _login_block_message(count: int, retry: int, kind: str) -> str:
+    """Explain the next sign-in consequence without exposing the account."""
+    cfg = _BF_CONFIG.get(kind, _BF_CONFIG["login"])
+    if count >= cfg["lockout_at"]:
+        return (
+            f"Sign-in is paused for {wait_label(cfg['lockout'])} after repeated "
+            "failed attempts. Try again then, or reset the password."
+        )
+
+    remaining = max(0, cfg["lockout_at"] - count)
+    message = (
+        f"That sign-in did not match. Wait {wait_label(retry)}, then try again."
+    )
+    if remaining == 1:
+        message += " The next failed attempt pauses sign-in for 10 minutes."
+    elif remaining > 1:
+        message += f" {remaining} more failed attempts pause sign-in for 10 minutes."
+    return message
+
+
+def _login_block_heading(count: int, kind: str) -> str:
+    cfg = _BF_CONFIG.get(kind, _BF_CONFIG["login"])
+    if count >= cfg["lockout_at"]:
+        return "Sign-in paused"
+    return "Sign-in did not match"
+
+
 def begin_login(
     request,
     *,
@@ -545,19 +612,23 @@ def begin_login(
     tier, count, retry, ttl = brute_force_check(kind, account, ip)
     if tier == "lockout":
         log.warning(
-            "brute_force_lockout kind=%s account_hash=%s ip=%s count=%s ttl=%s",
+            "brute_force_lockout kind=%s account_hash=%s ip=%s count=%s ttl=%s reason=locked",
             kind,
             _hash(account),
             _safe_ip(ip),
             count,
             ttl,
         )
+        payload = dict(context or {})
+        payload.setdefault("message", _login_block_message(count, retry, kind))
+        payload.setdefault("heading", _login_block_heading(count, kind))
+        payload.setdefault("show_reset", True)
         return (
             rate_limited(
                 request,
                 retry,
                 template=template,
-                context=context,
+                context=payload,
                 retry_url=retry_url,
                 retry_label=retry_label,
             ),
@@ -586,13 +657,24 @@ def finish_login(
     if response.status_code != 200:
         return response
 
+    if getattr(request, "email_unconfirmed", False):
+        # The password was correct; only the address still needs confirming.
+        # Counting that as a failed password would lock out a legitimate
+        # operator who is doing exactly what the page asks.
+        brute_force_clear(kind, account, ip)
+        return response
+
     tier, count, retry, ttl = brute_force_record_failure(kind, account, ip)
     if tier in {"friction", "lockout"}:
+        payload = dict(context or {})
+        payload.setdefault("message", _login_block_message(count, retry, kind))
+        payload.setdefault("heading", _login_block_heading(count, kind))
+        payload.setdefault("show_reset", True)
         return rate_limited(
             request,
             retry,
             template=template,
-            context=context,
+            context=payload,
             retry_url=retry_url,
             retry_label=retry_label,
         )

@@ -8,24 +8,21 @@
     <div class="card stack-16" style="text-align:center; padding:40px 32px">
       <h1 style="margin:0">Check your email</h1>
       <p class="lede" style="margin:0">
-        {% if isp %}<strong>{{ isp.name }}</strong> is created.{% endif %}
-        Open the confirmation link we sent to <strong>{{ email }}</strong> to sign in
-        and start your 24-hour trial.
+        Check the mailbox for <strong>{{ email }}</strong>. If the address still
+        needs confirming, open the link there to sign in and start your 24-hour
+        trial. Already confirmed? <a href="{% url 'login' %}">Sign in</a>.
       </p>
 
-      <p class="small" style="margin:0">
-        The link works for 48 hours. Nothing is charged until you choose a plan.
-      </p>
-
-      <form method="post" action="{% url 'signup_resend' %}" class="stack-16" style="max-width:360px; margin:0 auto" data-busy="Sending">
+      <form method="post" action="{% url 'signup_resend' %}" class="stack-16" style="max-width:360px; margin:0 auto"
+            data-busy="Sending" data-cooldown="{{ cooldown|default:60 }}">
         {% csrf_token %}
         <input type="hidden" name="email" value="{{ email }}">
-        <button class="btn btn--secondary btn--block" type="submit">Resend confirmation link</button>
+        <button class="btn btn--secondary btn--block" type="submit"
+                data-cooldown-format="Resend in {s}s">Resend confirmation link</button>
       </form>
 
       <p class="small" style="margin:0">
         Wrong address? <a href="{% url 'signup' %}">Sign up again</a> with a different email.
-        Already confirmed? <a href="{% url 'login' %}">Sign in</a>.
       </p>
     </div>
   </div>

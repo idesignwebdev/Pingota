@@ -17,6 +17,13 @@ from core.plans import ensure_subscription_plans
 class Command(BaseCommand):
     help = "Create the ISP and the first operator account from environment variables."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--reset-password",
+            action="store_true",
+            help="Overwrite the existing operator's password with ADMIN_PASSWORD.",
+        )
+
     def handle(self, *args, **options):
         isp_name = os.environ.get("ISP_NAME", "Demo Hotspot")
         slug = os.environ.get("PORTAL_SLUG") or slugify(isp_name)
@@ -41,13 +48,39 @@ class Command(BaseCommand):
         User = get_user_model()
         user = User.objects.filter(username__iexact=username).first()
         if user:
-            user.set_password(password)
-            user.is_staff = True
-            user.is_superuser = True
-            user.save(update_fields=["password", "is_staff", "is_superuser"])
-            self.stdout.write(self.style.SUCCESS(f"Updated password for platform operator {user.username}"))
+            fields = []
+            if not user.is_staff:
+                user.is_staff = True
+                fields.append("is_staff")
+            if not user.is_superuser:
+                user.is_superuser = True
+                fields.append("is_superuser")
+            if options["reset_password"]:
+                user.set_password(password)
+                fields.append("password")
+            if fields:
+                user.save(update_fields=fields)
+            # Staff logins are not part of the self-service signup flow, so
+            # they must not be blocked by the email-confirmation gate.
+            from apps.accounts import verification
+
+            verification.mark_verified(user)
+            if options["reset_password"]:
+                self.stdout.write(self.style.SUCCESS(f"Reset password for platform operator {user.username}"))
+            else:
+                # The password is only set on create; a container restart must
+                # not silently undo a password the operator changed.
+                self.stdout.write(
+                    f"Platform operator {user.username} already exists; password unchanged "
+                    "(run bootstrap --reset-password to set a new one)."
+                )
         else:
-            User.objects.create_superuser(username=username, email=username, password=password)
+            user = User.objects.create_superuser(
+                username=username, email=username, password=password
+            )
+            from apps.accounts import verification
+
+            verification.mark_verified(user)
             self.stdout.write(self.style.SUCCESS(f"Created platform operator {username}"))
 
         # Platform owner: no membership, so they land on Django admin where

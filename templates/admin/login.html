@@ -12,14 +12,27 @@
       <p class="small" style="margin:0">Manage packages, routers and payments for your network.</p>
     </div>
 
-    {% if form.errors %}
+    {% if unconfirmed %}
+      <div class="alert alert--warn" role="alert">
+        <span class="alert__label">Email not confirmed</span>
+        Your password is correct, but this login has not opened its confirmation link yet.
+        Open the link we emailed you, or resend it below.
+      </div>
+    {% elif form.errors %}
       <div class="alert alert--err" role="alert">
         <span class="alert__label">Sign in failed</span>
-        The email, username or password does not match an operator account. If you just signed up, open the confirmation link we emailed you — or use <strong>“Resend the link”</strong> below.
+        The email, username or password does not match an operator account.
+        If you just signed up, open the confirmation link we emailed you.
       </div>
     {% endif %}
 
-    <form method="post" action="{{ request.path }}" class="stack-16" data-busy="Signing in">
+    {% if messages %}
+      {% for message in messages %}
+        <div class="alert alert--ok" role="status">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+
+    <form method="post" action="{{ request.path }}" class="stack-16" data-busy="Signing in" data-enable-when-valid>
       {% csrf_token %}
       <div>
         <label for="id_username">Email or username</label>
@@ -33,6 +46,10 @@
       <input type="hidden" name="next" value="{{ next|default:'' }}">
       <button class="btn btn--primary btn--block" type="submit">Sign in</button>
     </form>
+
+    <p class="small" style="margin:0; text-align:center">
+      <a href="{% url 'password_reset' %}">Forgot your password?</a>
+    </p>
 
     <details>
       <summary class="small" style="cursor:pointer">Not confirmed yet? Resend the link</summary>

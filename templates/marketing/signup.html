@@ -25,10 +25,9 @@
       </ol>
 
       <p class="small">Already have a panel? <a href="{% url 'login' %}">Sign in</a>.</p>
-      <p class="small">Questions? Email <a href="mailto:idesignweb.co.ke@gmail.com">idesignweb.co.ke@gmail.com</a>.</p>
     </div>
 
-    <form method="post" class="card form-card stack-16" data-busy="Creating panel">
+    <form method="post" class="card form-card stack-16" data-busy="Creating panel" data-enable-when-valid>
       {% csrf_token %}
       <h2 style="font-size:1.15rem; margin-bottom:0">Network and login</h2>
 
@@ -107,7 +106,6 @@
       </div>
 
       <button class="btn btn--primary btn--block" type="submit">Create panel</button>
-      <p class="help" style="margin:0">No card is needed. We email a confirmation link — open it and your 24-hour trial starts.</p>
     </form>
   </div>
 </section>

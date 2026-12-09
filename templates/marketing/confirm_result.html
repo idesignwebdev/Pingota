@@ -14,10 +14,12 @@
       {% endif %}
 
       {% if email %}
-        <form method="post" action="{% url 'signup_resend' %}" class="stack-16" style="max-width:360px; margin:0 auto" data-busy="Sending">
+        <form method="post" action="{% url 'signup_resend' %}" class="stack-16" style="max-width:360px; margin:0 auto"
+              data-busy="Sending"{% if cooldown %} data-cooldown="{{ cooldown }}"{% endif %}>
           {% csrf_token %}
           <input type="hidden" name="email" value="{{ email }}">
-          <button class="btn btn--secondary btn--block" type="submit">Send a new link</button>
+          <button class="btn btn--secondary btn--block" type="submit"
+                  {% if cooldown %}data-cooldown-format="Send again in {s}s"{% endif %}>Send a new link</button>
         </form>
       {% endif %}
 

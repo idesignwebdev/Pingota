@@ -31,13 +31,23 @@ class CaseInsensitiveEmailOrUsernameBackend(ModelBackend):
             return None
 
         if user.check_password(password) and self.user_can_authenticate(user):
+            # Platform staff are provisioned from the command line or by the
+            # platform owner, never through the public signup form. They have
+            # no confirmation mail to open, so gating them would lock the
+            # platform out of its own admin. The gate only covers self-service
+            # ISP operators.
+            if user.is_staff or user.is_superuser:
+                return user
+
             # An ISP operator whose address was never confirmed cannot start a
-            # session. LoginView turns this attribute into a "check your email"
-            # message that links to the resend page.
+            # session. The login view uses this flag to explain that the
+            # password was right and offer the confirmation link; it must not
+            # count as a failed password attempt.
             from apps.accounts.verification import is_verified
 
             if not is_verified(user):
-                user.email_unconfirmed = True
+                if request is not None:
+                    request.email_unconfirmed = True
                 return None
             return user
         return None

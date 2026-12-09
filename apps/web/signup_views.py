@@ -16,6 +16,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.db import IntegrityError
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -29,34 +30,108 @@ from apps.accounts.services import (
     approve_signup,
     create_self_service_account,
 )
-from core.security import check_rate_limit, rate_limited, rate_limit
+from core.security import enforce_identifier_limit, rate_limit
 
 log = logging.getLogger(__name__)
 
+#: One address may trigger this many signup/resend emails per hour. Both
+#: actions share the budget so abandoning signup cannot multiply mail.
+RECIPIENT_EMAIL_LIMIT = 5
+RECIPIENT_EMAIL_WINDOW = 3600
+#: The visible resend countdown mirrors verification.resend's cooldown.
+RESEND_COOLDOWN = 60
 
-def _send_confirmation(user, isp, signup_req) -> None:
-    """Email the confirm link and tell the platform inbox a network joined.
 
-    Best-effort: a mail problem must never lose a signup that already
-    succeeded. The platform notice is sent by ``alerts.notify_signup``.
-    """
+def _existing_login(email: str):
+    return (
+        get_user_model()
+        .objects.filter(Q(username__iexact=email) | Q(email__iexact=email))
+        .order_by("pk")
+        .first()
+    )
+
+
+def _confirm_mail(
+    user,
+    business_name: str,
+    portal_url: str,
+    contact_name: str = "",
+    email: str = "",
+) -> None:
+    """Send a confirmation link. Never raises; a mail fault must not lose a signup."""
     from core import mailer
 
     try:
-        raw = verification.issue(user)
+        raw = verification.issue(user, replace=True)
         mailer.confirm_operator(
-            signup_req.email,
-            business_name=isp.name,
+            email or user.email,
+            business_name=business_name,
             confirm_url=verification.confirm_url(user, raw),
-            portal_url=f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/",
-            contact_name=signup_req.contact_name,
+            portal_url=portal_url,
+            contact_name=contact_name,
             hours=int(verification.TOKEN_LIFETIME.total_seconds() // 3600),
         )
     except Exception:
-        log.exception("Signup confirmation mail failed for %s", isp.slug)
+        log.exception("Signup confirmation mail failed for user %s", user.pk)
 
 
-@rate_limit("signup", limit=10, window=3600, methods=("POST",), retry_url="/signup/")
+def _send_confirmation(user, isp, signup_req) -> None:
+    _confirm_mail(
+        user,
+        business_name=isp.name,
+        portal_url=f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/",
+        contact_name=signup_req.contact_name,
+    )
+
+
+def _address_budget(request, email: str):
+    """The address budget shared by signup and resend, independent of client IP."""
+    return enforce_identifier_limit(
+        request,
+        "signup_recipient",
+        RECIPIENT_EMAIL_LIMIT,
+        RECIPIENT_EMAIL_WINDOW,
+        identifier=email,
+        retry_url="/signup/",
+        retry_label="Back to signup",
+        reason="signup and resend share a per-address email budget",
+    )
+
+
+def _resend_for_existing(user, email: str = "") -> int:
+    """Send another link when due; return the remaining/next cooldown."""
+    if verification.is_verified(user):
+        return RESEND_COOLDOWN
+    left = verification.resend_cooldown_left(user, cooldown=RESEND_COOLDOWN)
+    if left:
+        return left
+    isp = getattr(getattr(user, "membership", None), "isp", None)
+    _confirm_mail(
+        user,
+        business_name=isp.name if isp else "Pingota",
+        portal_url=f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/" if isp else "",
+        email=email,
+    )
+    return RESEND_COOLDOWN
+
+
+def _pending_page(request, email: str, cooldown: int = RESEND_COOLDOWN):
+    """The one answer for a new signup, an unconfirmed one and an existing one."""
+    return render(
+        request,
+        "marketing/signup_pending.html",
+        {"email": email, "cooldown": max(0, int(cooldown))},
+    )
+
+
+@rate_limit(
+    "signup",
+    limit=30,
+    window=3600,
+    methods=("POST",),
+    retry_url="/signup/",
+    retry_label="Back to signup",
+)
 @require_http_methods(["GET", "POST"])
 def signup(request):
     if request.user.is_authenticated:
@@ -66,10 +141,25 @@ def signup(request):
     if request.method == "POST":
         if form.is_valid():
             data = form.cleaned_data
+            email = data["email"]
+
+            blocked = _address_budget(request, email)
+            if blocked is not None:
+                return blocked
+
+            # An abandoned signup must be resumable, not duplicated: the same
+            # address gets another confirmation link for the existing account.
+            # A confirmed address gets the identical page and no mail, so the
+            # form never reveals whether an email is registered.
+            existing = _existing_login(email)
+            if existing is not None:
+                cooldown = _resend_for_existing(existing)
+                return _pending_page(request, email, cooldown)
+
             signup_req = SignupRequest.objects.create(
                 business_name=data["business_name"],
                 contact_name=data["contact_name"],
-                email=data["email"],
+                email=email,
                 phone=data["phone"],
                 county=data["county"],
                 routers=data["routers"],
@@ -79,17 +169,26 @@ def signup(request):
                 isp, user = create_self_service_account(
                     signup_req, data["password1"]
                 )
-            except SignupError as exc:
+            except SignupError:
+                # Usually a platform login or a network that won a race. Do not
+                # echo which; try a confirmation for an unconfirmed login.
                 signup_req.status = "rejected"
                 signup_req.save(update_fields=["status"])
-                form.add_error(None, str(exc))
+                raced = _existing_login(email)
+                return _pending_page(
+                    request,
+                    email,
+                    _resend_for_existing(raced) if raced is not None else RESEND_COOLDOWN,
+                )
             except IntegrityError:
-                log.exception("Self-service signup raced for %s", data["email"])
+                log.exception("Self-service signup raced for %s", email)
                 signup_req.status = "rejected"
                 signup_req.save(update_fields=["status"])
-                form.add_error(
-                    None,
-                    "An account with this email already exists. Sign in instead.",
+                raced = _existing_login(email)
+                return _pending_page(
+                    request,
+                    email,
+                    _resend_for_existing(raced) if raced is not None else RESEND_COOLDOWN,
                 )
             else:
                 # The sign-in email is where outage alerts go; if the operator
@@ -107,12 +206,7 @@ def signup(request):
                     log.exception("Signup alert could not be sent for %s", isp.slug)
 
                 _send_confirmation(user, isp, signup_req)
-
-                return render(
-                    request,
-                    "marketing/signup_pending.html",
-                    {"email": signup_req.email, "isp": isp},
-                )
+                return _pending_page(request, email, RESEND_COOLDOWN)
 
         return render(request, "marketing/signup.html", {"form": form}, status=400)
 
@@ -150,43 +244,35 @@ def confirm(request, user_id, token):
     return redirect("panel:network")
 
 
+@rate_limit(
+    "confirm_resend_ip",
+    limit=30,
+    window=3600,
+    methods=("POST",),
+    retry_url="/signup/",
+    retry_label="Back to signup",
+)
 @require_POST
 def resend(request):
-    """Send a fresh confirmation link to an unconfirmed login."""
-    allowed, retry_after = check_rate_limit(request, "confirm_resend", limit=5, window=3600)
-    if not allowed:
-        return rate_limited(request, retry_after, retry_url="/signup/")
+    """Send a fresh confirmation link to an unconfirmed login.
 
+    The answer is intentionally identical for a known address, an unknown one
+    and one still inside its 60-second cooldown. The button keeps a countdown
+    and the server sends no second mail until the cooldown has passed.
+    """
     email = (request.POST.get("email") or "").strip().lower()
-    user = get_user_model().objects.filter(email__iexact=email).first()
-    notice = "If that address belongs to a panel that is not confirmed yet, a new link is on its way."
-    if user is not None and not verification.is_verified(user):
-        try:
-            raw = verification.resend(user)
-        except verification.VerificationError as exc:
-            return render(
-                request,
-                "marketing/confirm_result.html",
-                {"ok": False, "message": str(exc), "retry": True, "email": email},
-                status=429,
-            )
-        from core import mailer
 
-        isp = getattr(getattr(user, "membership", None), "isp", None)
-        try:
-            mailer.confirm_operator(
-                user.email,
-                business_name=isp.name if isp else "Pingota",
-                confirm_url=verification.confirm_url(user, raw),
-                portal_url=f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/" if isp else "",
-                hours=int(verification.TOKEN_LIFETIME.total_seconds() // 3600),
-            )
-        except Exception:
-            log.exception("Resend confirmation mail failed for %s", user.pk)
+    blocked = _address_budget(request, email)
+    if blocked is not None:
+        return blocked
+
+    user = _existing_login(email)
+    cooldown = _resend_for_existing(user) if user is not None else RESEND_COOLDOWN
+    notice = "If that address belongs to a panel that is not confirmed yet, a new link is on its way."
     return render(
         request,
         "marketing/confirm_result.html",
-        {"ok": True, "message": notice, "email": email},
+        {"ok": True, "message": notice, "email": email, "cooldown": cooldown},
     )
 
 

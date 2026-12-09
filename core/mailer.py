@@ -128,7 +128,11 @@ def _send(subject: str, text: str, html: str | None, recipients: list[str]) -> N
     )
     if html:
         message.attach_alternative(html, "text/html")
-    message.send()
+    sent = message.send()
+    if sent:
+        log.info("email sent: %s -> %s", subject, ", ".join(recipients))
+    else:
+        log.warning("email not accepted by the backend: %s -> %s", subject, ", ".join(recipients))
 
 
 # --- Concrete messages ------------------------------------------------------
@@ -219,6 +223,43 @@ def router_down_email(router, reason: str = "") -> None:
             "reason": reason or "unreachable",
             "router_url": f"{settings.PUBLIC_BASE_URL}/admin/routers/{router.pk}/",
             "support_phone": isp.support_phone or "",
+        },
+    )
+
+
+def router_up_email(router) -> None:
+    """Email the ISP once when a router that failed answers again."""
+    isp = router.isp
+    recipients = alert_recipients(isp)
+    if not recipients:
+        return
+    send_email(
+        "router_up",
+        recipients,
+        {
+            "subject": f"Router back online: {router.name} — {isp.name}",
+            "isp_name": isp.name,
+            "router_name": router.name,
+            "router_host": router.host or "unknown",
+            "router_url": f"{settings.PUBLIC_BASE_URL}/admin/routers/{router.pk}/",
+            "support_phone": isp.support_phone or "",
+        },
+    )
+
+
+def password_reset_email(email: str, *, business_name: str, reset_url: str) -> None:
+    """Send a one-time password reset link. The token is never logged."""
+    if not email:
+        return
+    days = max(1, int(getattr(settings, "PASSWORD_RESET_TIMEOUT", 259200)) // 86400)
+    send_email(
+        "password_reset",
+        email,
+        {
+            "subject": f"Reset your {business_name} password",
+            "business_name": business_name,
+            "reset_url": reset_url,
+            "days": days,
         },
     )
 

@@ -107,6 +107,26 @@ class RateLimitCoreTests(SimpleTestCase):
         self.assertFalse(check_rate_limit(request, "one", 3, 60)[0])
         self.assertTrue(check_rate_limit(request, "two", 3, 60)[0])
 
+    def test_identifier_budget_is_shared_across_addresses(self):
+        from core.security import enforce_identifier_limit
+
+        first = RequestFactory().post("/")
+        first.META["REMOTE_ADDR"] = "127.0.0.1"
+        second = RequestFactory().post("/")
+        second.META["REMOTE_ADDR"] = FORWARDED_B
+
+        for request in (first, first):
+            self.assertIsNone(
+                enforce_identifier_limit(request, "recipient", 2, 60, identifier="a@b.test")
+            )
+
+        blocked = enforce_identifier_limit(
+            second, "recipient", 2, 60, identifier="a@b.test"
+        )
+        self.assertIsNotNone(blocked)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn("Retry-After", blocked)
+
 
 @override_settings(SECURITY_LIMITS_ENABLED=True)
 class SignupRateLimitTests(TestCase):
@@ -116,36 +136,46 @@ class SignupRateLimitTests(TestCase):
     def tearDown(self):
         cache.clear()
 
-    def test_eleventh_signup_from_one_address_is_refused(self):
-        for index in range(10):
-            response = self.client.post(
-                "/signup/",
-                {
-                    "business_name": f"Kondele Fibre {index}",
-                    "email": f"owner{index}@example.com",
-                    "phone": "0712000000",
-                    "password1": "V7!mQ2#pL8@x",
-                    "password2": "V7!mQ2#pL8@x",
-                    "routers": 1,
-                },
-            )
-            # A successful signup renders the "check your email" page.
+    def payload(self, index=0):
+        return {
+            "business_name": f"Kondele Fibre {index}",
+            "email": "owner@example.com",
+            "phone": "0712000000",
+            "password1": "V7!mQ2#pL8@x",
+            "password2": "V7!mQ2#pL8@x",
+            "routers": 1,
+        }
+
+    def test_sixth_email_to_one_address_is_refused(self):
+        for _ in range(5):
+            response = self.client.post("/signup/", self.payload())
             self.assertEqual(response.status_code, 200)
             self.assertContains(response, "Check your email")
 
-        response = self.client.post(
-            "/signup/",
-            {
-                "business_name": "Kondele Fibre 11",
-                "email": "owner11@example.com",
-                "phone": "0712000000",
-                "password1": "V7!mQ2#pL8@x",
-                "password2": "V7!mQ2#pL8@x",
-                "routers": 1,
-            },
-        )
+        response = self.client.post("/signup/", self.payload())
         self.assertEqual(response.status_code, 429)
         self.assertContains(response, "Too many tries", status_code=429)
+        self.assertIn("Retry-After", response)
+
+        # The address budget is what stopped it, so no duplicate tenant or
+        # login was created by the five retries.
+        from django.contrib.auth import get_user_model
+
+        self.assertEqual(get_user_model().objects.filter(email="owner@example.com").count(), 1)
+        self.assertEqual(Isp.objects.count(), 1)
+
+    def test_resend_shares_the_address_budget(self):
+        self.client.post("/signup/", self.payload())
+        for _ in range(4):
+            response = self.client.post(
+                "/signup/resend/", {"email": "owner@example.com"}
+            )
+            self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            "/signup/resend/", {"email": "owner@example.com"}
+        )
+        self.assertEqual(response.status_code, 429)
         self.assertIn("Retry-After", response)
 
 
@@ -182,16 +212,75 @@ class LoginLockoutTests(TestCase):
 
         response = self.wrong()
         self.assertEqual(response.status_code, 429)
-        self.assertContains(response, "Too many tries", status_code=429)
+        self.assertContains(response, "Sign-in did not match", status_code=429)
+        self.assertContains(response, "That sign-in did not match", status_code=429)
+        self.assertContains(response, "2 more failed attempts", status_code=429)
         self.assertIn("Retry-After", response)
 
         self.assertEqual(self.wrong().status_code, 429)
         response = self.wrong()
         self.assertEqual(response.status_code, 429)
+        self.assertContains(response, "Sign-in is paused", status_code=429)
         self.assertGreater(int(response["Retry-After"]), 60)
 
         # A correct password does not bypass the lockout.
         self.assertEqual(self.correct().status_code, 429)
+
+    def test_attempts_during_the_pause_do_not_extend_it(self):
+        from unittest import mock
+
+        from core.security import brute_force_record_failure
+
+        with mock.patch("core.security.time.time", return_value=1000.0):
+            for _ in range(6):
+                brute_force_record_failure("login", "ops", "127.0.0.1")
+
+        with mock.patch("core.security.time.time", return_value=1100.0):
+            tier, count, _, ttl = brute_force_record_failure(
+                "login", "ops", "127.0.0.1"
+            )
+
+        self.assertEqual(tier, "lockout")
+        self.assertEqual(count, 7)
+        # 100 of the 600 seconds have run; the end must not move to 600 again.
+        self.assertLessEqual(ttl, 500)
+        self.assertGreater(ttl, 400)
+
+    def test_correct_password_on_unconfirmed_login_is_not_a_failure(self):
+        unconfirmed = get_user_model().objects.create_user(
+            username="new@example.com", password="operator-pass-123"
+        )
+        Membership.objects.create(user=unconfirmed, isp=self.isp, role="owner")
+
+        for _ in range(6):
+            response = self.client.post(
+                "/admin/login/",
+                {
+                    "username": "new@example.com",
+                    "password": "operator-pass-123",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "Email not confirmed")
+
+        tier, count, _, _ = brute_force_check(
+            "login", "new@example.com", "127.0.0.1"
+        )
+        self.assertEqual((tier, count), ("ok", 0))
+
+    def test_platform_staff_do_not_need_a_confirmation_mail(self):
+        get_user_model().objects.create_user(
+            username="owner@example.com",
+            password="owner-pass-123",
+            is_staff=True,
+        )
+
+        response = self.client.post(
+            "/admin/login/",
+            {"username": "owner@example.com", "password": "owner-pass-123"},
+        )
+
+        self.assertEqual(response.status_code, 302)
 
     def test_success_clears_the_failure_counter(self):
         for _ in range(3):

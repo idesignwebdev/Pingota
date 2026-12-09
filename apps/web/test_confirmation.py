@@ -165,13 +165,16 @@ class ConfirmationFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
-    def test_resend_is_throttled(self):
+    def test_resend_inside_the_cooldown_does_not_send_again(self):
         self.signup()  # the signup link was issued seconds ago
+        before = len(mail.outbox)
 
         response = self.client.post("/signup/resend/", {"email": "amina@example.com"})
 
-        self.assertEqual(response.status_code, 429)
-        self.assertContains(response, "wait a minute", status_code=429)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Link sent")
+        self.assertContains(response, "Send again in")
+        self.assertEqual(len(mail.outbox), before)
 
     def test_resend_for_unknown_email_does_not_leak(self):
         response = self.client.post("/signup/resend/", {"email": "nobody@example.com"})

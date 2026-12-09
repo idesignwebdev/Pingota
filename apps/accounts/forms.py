@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 from django import forms
-from django.contrib.auth import get_user_model, password_validation
+from django.contrib.auth import password_validation
 from django.core.exceptions import ValidationError
-from django.db.models import Q
 
 
 class SignupForm(forms.Form):
@@ -80,15 +79,10 @@ class SignupForm(forms.Form):
     )
 
     def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        User = get_user_model()
-        if User.objects.filter(
-            Q(username__iexact=email) | Q(email__iexact=email)
-        ).exists():
-            raise forms.ValidationError(
-                "An account with this email already exists. Sign in instead."
-            )
-        return email
+        # Deliberately no database lookup: whether an address already has a
+        # login must not be observable from the signup form. The view reuses an
+        # unconfirmed account (or answers generically for a confirmed one).
+        return self.cleaned_data["email"].strip().lower()
 
     def clean(self):
         cleaned = super().clean()
