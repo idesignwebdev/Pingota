@@ -61,7 +61,7 @@
 
   <div class="card stack-16">
     <h2 style="font-size:1.3rem; margin:0">Add a login</h2>
-    <form method="post" action="{% url 'panel:team_invite' %}" class="stack-16" data-busy="Creating login">
+    <form method="post" action="{% url 'panel:team_invite' %}" class="stack-16" data-busy="Creating login" data-enable-when-valid>
       {% csrf_token %}
       <div>
         <label for="team-email">Sign-in email</label>

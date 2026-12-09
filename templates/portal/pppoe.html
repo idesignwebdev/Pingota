@@ -19,7 +19,7 @@
     </span>
   </div>
 
-  <form method="post" class="stack-16" style="margin-top:18px" data-busy="Checking account">
+  <form method="post" class="stack-16" style="margin-top:18px" data-busy="Checking account" data-enable-when-valid>
     {% csrf_token %}
     <input type="hidden" name="action" value="lookup">
     <div>
@@ -50,7 +50,7 @@
   </p>
 
   {% if packages_qs %}
-  <form method="post" class="stack-16" style="margin-top:16px" data-busy="Starting payment">
+  <form method="post" class="stack-16" style="margin-top:16px" data-busy="Starting payment" data-enable-when-valid>
     {% csrf_token %}
     <input type="hidden" name="action" value="pay">
     <div>

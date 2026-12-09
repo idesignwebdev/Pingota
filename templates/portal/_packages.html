@@ -10,7 +10,7 @@ Sleek 2-column package grid + voucher/reconnect pill forms on the native Pingota
 {% endif %}
 
 <form id="voucher-form" method="post" action="/portal/{{ isp.slug }}/voucher/"
-      class="stack-8" style="margin-bottom:14px" data-busy="Checking code">
+      class="stack-8" style="margin-bottom:14px" data-busy="Checking code" data-enable-when-valid>
   {% csrf_token %}
   <input type="hidden" name="mac" value="{{ mac }}">
   <div class="portal-pill-input">
@@ -30,7 +30,7 @@ Sleek 2-column package grid + voucher/reconnect pill forms on the native Pingota
 
 {% with first=packages_qs|first %}
 <form method="post" action="{% url 'portal:checkout' isp.slug first.id %}" id="pass-form"
-      class="stack-16" data-busy="Starting payment"
+      class="stack-16" data-busy="Starting payment" data-enable-when-valid
       data-checkout-base="/portal/{{ isp.slug }}/checkout/">
   {% csrf_token %}
   <input type="hidden" name="mac" value="{{ mac }}">
@@ -97,7 +97,7 @@ Sleek 2-column package grid + voucher/reconnect pill forms on the native Pingota
 <div class="or"><span>already paid?</span></div>
 
 <form id="reconcile-form" method="post" action="/portal/{{ isp.slug }}/reconcile/"
-      class="stack-8" data-busy="Checking payment">
+      class="stack-8" data-busy="Checking payment" data-enable-when-valid>
   {% csrf_token %}
   <input type="hidden" name="mac" value="{{ mac }}">
   <div class="row" style="gap:8px; align-items:stretch">

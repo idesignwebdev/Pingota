@@ -61,7 +61,7 @@
   <div class="card">
     <h3>Add / renew PPPoE user</h3>
     {% if pppoe_packages %}
-    <form method="post" action="{% url 'panel:pppoe_add' %}" class="stack-16" data-busy="Provisioning PPPoE user">
+    <form method="post" action="{% url 'panel:pppoe_add' %}" class="stack-16" data-busy="Provisioning PPPoE user" data-enable-when-valid>
       {% csrf_token %}
       <div>
         <label for="pppoe-username">PPPoE username</label>

@@ -10,7 +10,7 @@
 </div>
 
 {% if packages_qs %}
-<form method="post" class="stack-24" style="max-width:640px" data-busy="Generating codes">
+<form method="post" class="stack-24" style="max-width:640px" data-busy="Generating codes" data-enable-when-valid>
   {% csrf_token %}
   <div class="card stack-16">
     <div>

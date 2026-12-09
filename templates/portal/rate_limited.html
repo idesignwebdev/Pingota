@@ -2,7 +2,7 @@
 {% block title %}Too many tries - {{ isp.name|default:"Pingota" }}{% endblock %}
 
 {% block portal %}
-<div class="portal__lead">
+<div class="portal__lead" data-cooldown="{{ retry_after }}">
   <h1>Too many tries</h1>
 </div>
 
@@ -11,8 +11,12 @@
   {{ message }}
 </div>
 
+<p class="small" data-cooldown-note>
+  You can try again in <span data-cooldown-clock>{{ retry_after }}</span>s.
+</p>
+
 <div class="row" style="gap:8px; flex-wrap:wrap">
-  <a class="btn btn--primary" href="{{ retry_url|default:'/portal/' }}">{{ retry_label|default:"Try again" }}</a>
+  <a class="btn btn--primary" href="{{ retry_url|default:'/portal/' }}" data-cooldown-action>{{ retry_label|default:"Try again" }}</a>
   {% if isp %}
     <a class="btn btn--secondary" href="/portal/{{ isp.slug }}/">Back to my pass</a>
   {% endif %}

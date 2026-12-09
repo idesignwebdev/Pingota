@@ -319,7 +319,8 @@ td.num {
 }
 
 .btn[disabled],
-.btn[aria-busy="true"] {
+.btn[aria-busy="true"],
+.btn[aria-disabled="true"] {
   background: var(--navy-soft);
   color: var(--navy);
   border-color: var(--line);
@@ -331,6 +332,11 @@ td.num {
   background: var(--orange);
   border-color: var(--orange);
   opacity: 0.7;
+}
+
+.form-hint {
+  margin: 6px 0 0;
+  color: var(--ink-muted);
 }
 
 /* Forms. */

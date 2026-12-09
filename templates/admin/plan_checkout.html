@@ -55,7 +55,7 @@
     {% else %}
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:24px">
         {% if paystack_enabled %}
-        <form method="post" action="{{ request.path }}" class="stack-16" data-busy="Opening Paystack">
+        <form method="post" action="{{ request.path }}" class="stack-16" data-busy="Opening Paystack" data-enable-when-valid>
           {% csrf_token %}
           <input type="hidden" name="provider" value="paystack">
           <h2 style="font-size:1rem; margin:0">Mpesa or Card</h2>
@@ -72,7 +72,7 @@
         {% endif %}
 
         {% if mpesa_enabled %}
-        <form method="post" action="{{ request.path }}" class="stack-16" data-busy="Sending prompt">
+        <form method="post" action="{{ request.path }}" class="stack-16" data-busy="Sending prompt" data-enable-when-valid>
           {% csrf_token %}
           <input type="hidden" name="provider" value="mpesa">
           <h2 style="font-size:1rem; margin:0">M-Pesa</h2>
