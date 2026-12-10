@@ -632,8 +632,9 @@
       if (deliveryEl) deliveryEl.textContent = "Sending…";
     }
     scrollToBottom();
-    setSending(true, submitter);
-
+    // Build the payload BEFORE setSending disables the textarea/buttons:
+    // disabled controls are excluded from FormData, which used to send an
+    // empty body on every AJAX reply ("Write a reply before sending").
     var data = new FormData(form);
     if (submitter && submitter.name && submitter.value && !data.get(submitter.name)) {
       data.append(submitter.name, submitter.value);
@@ -641,6 +642,9 @@
     if (typeof FormData !== "undefined" && event.submitter && form.requestSubmit) {
       try { data = new FormData(form, event.submitter); } catch (err) { /* keep manual data */ }
     }
+    data.set("body", bodyText);
+
+    setSending(true, submitter);
 
     fetch(form.action, {
       method: "POST",
