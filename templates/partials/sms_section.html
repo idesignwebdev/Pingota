@@ -1,14 +1,3 @@
-{% extends "admin/base_panel.html" %}
-{% block title %}SMS - Pingota{% endblock %}
-{% block panel %}
-<div class="page-head">
-  <div>
-    <h1>SMS</h1>
-    <p class="muted">Voucher resends, payment confirmations, router alerts, and support replies from one sender identity.</p>
-  </div>
-  <a class="btn btn--secondary btn--sm" href="{% url 'panel:settings' %}">Back to settings</a>
-</div>
-
 <div class="dashboard-grid">
   <section class="card card--lead">
     <div class="row-between" style="align-items:flex-start; gap:16px; flex-wrap:wrap">
@@ -121,25 +110,24 @@
     {% csrf_token %}
     <div class="grid-2" style="gap:16px">
       <div>
-        <label for="provider">Provider</label>
-        <select id="provider" name="provider">
-          <option value="africastalking" {% if provider.provider == "africastalking" %}selected{% endif %}>Africa's Talking</option>
-          <option value="textsms" {% if provider.provider == "textsms" %}selected{% endif %}>TextSMS</option>
-          <option value="mobitech" {% if provider.provider == "mobitech" %}selected{% endif %}>Mobitech</option>
-          <option value="zetatel" {% if provider.provider == "zetatel" %}selected{% endif %}>Zettatel</option>
-          <option value="webhook" {% if provider.provider == "webhook" %}selected{% endif %}>Custom webhook</option>
+        <label for="sms_provider_select">Provider</label>
+        <select id="sms_provider_select" name="provider">
+          <option value="africastalking" {% if sms_provider.provider == "africastalking" %}selected{% endif %}>Africa's Talking</option>
+          <option value="textsms" {% if sms_provider.provider == "textsms" %}selected{% endif %}>TextSMS</option>
+          <option value="mobitech" {% if sms_provider.provider == "mobitech" %}selected{% endif %}>Mobitech</option>
+          <option value="zetatel" {% if sms_provider.provider == "zetatel" %}selected{% endif %}>Zettatel</option>
+          <option value="webhook" {% if sms_provider.provider == "webhook" %}selected{% endif %}>Custom webhook</option>
         </select>
-        <p class="help" style="margin-top:6px">TextSMS uses your Partner ID as the username below. Mobitech needs only the API key and sender ID. Zettatel uses your user ID.</p>
       </div>
       <div>
         <label for="sender">Sender ID</label>
-        <input id="sender" name="sender_id" type="text" maxlength="32" value="{{ provider.sender_id }}" placeholder="YOURBRAND">
+        <input id="sender" name="sender_id" type="text" maxlength="32" value="{{ sms_provider.sender_id }}" placeholder="YOURBRAND">
       </div>
     </div>
     <div class="grid-2" style="gap:16px">
       <div>
         <label for="provider_username">Username / Partner ID / User ID</label>
-        <input id="provider_username" name="username" type="text" value="{{ provider.username }}" autocomplete="off">
+        <input id="provider_username" name="username" type="text" value="{{ sms_provider.username }}" autocomplete="off">
       </div>
       <div>
         <label for="provider_key">API key {% if key_saved %}<span class="badge badge--ok">Saved</span>{% endif %}</label>
@@ -149,10 +137,10 @@
     </div>
     <div>
       <label for="provider_webhook">Webhook URL (custom webhook only)</label>
-      <input id="provider_webhook" name="webhook_url" type="url" value="{{ provider.webhook_url }}" placeholder="https://sms.example.com/send">
+      <input id="provider_webhook" name="webhook_url" type="url" value="{{ sms_provider.webhook_url }}" placeholder="https://sms.example.com/send">
     </div>
     <label class="check">
-      <input type="checkbox" name="enabled" {% if provider.enabled %}checked{% endif %}>
+      <input type="checkbox" name="enabled" {% if sms_provider.enabled %}checked{% endif %}>
       Use these credentials for this network
     </label>
     <div class="row" style="gap:8px; flex-wrap:wrap">
@@ -164,9 +152,9 @@
     <button class="btn btn--quiet btn--sm" type="submit" {% if sms_test_block_reason %}disabled aria-disabled="true" aria-describedby="sms-test-block-reason"{% endif %}>Send test SMS</button>
   </form>
   {% if sms_test_block_reason %}<p class="small" id="sms-test-block-reason" style="margin:8px 0 0">{{ sms_test_block_reason }}</p>{% endif %}
-  {% if provider.last_tested_at %}
+  {% if sms_provider.last_tested_at %}
     <p class="small" style="margin-top:8px">
-      Last test: {% if provider.last_test_ok %}passed{% else %}failed{% endif %}{% if provider.last_test_error %} - {{ provider.last_test_error }}{% endif %}
+      Last test: {% if sms_provider.last_test_ok %}passed{% else %}failed{% endif %}{% if sms_provider.last_test_error %} - {{ sms_provider.last_test_error }}{% endif %}
     </p>
   {% endif %}
 </section>
@@ -201,7 +189,7 @@
       <table>
         <thead><tr><th>Date</th><th>To</th><th>Purpose</th><th>Status</th><th>Cost</th></tr></thead>
         <tbody>
-          {% for row in logs %}
+          {% for row in sms_logs %}
             <tr>
               <td class="small">{{ row.created_at|date:"d M H:i" }}</td>
               <td class="mono">{{ row.to }}</td>
@@ -222,4 +210,3 @@
     </div>
   </section>
 </div>
-{% endblock %}

@@ -49,17 +49,6 @@ def notifications_home(request):
         password_last4 = _last4(config.get_password())
     except Exception:  # noqa: BLE001
         password_last4 = ""
-    try:
-        api_key_last4 = _last4(config.get_api_key())
-    except Exception:  # noqa: BLE001
-        api_key_last4 = ""
-
-    missing = []
-    if not config.last_test_ok:
-        missing.append("Send a test email")
-    if not config.ownership_confirmed:
-        missing.append("Open the confirmation link sent to the from address")
-
     from_bare = email_providers.bare_from_email(config.from_email)
     domain = from_bare.rsplit("@", 1)[-1] if "@" in from_bare else ""
 
@@ -70,26 +59,24 @@ def notifications_home(request):
         elif budget["own_exhausted"]:
             test_block_reason = "Today's limit for your own email provider has been reached. It resets after midnight."
 
-    return render(
-        request,
-        "admin/notifications.html",
-        {
-            "active_nav": "notifications",
-            "isp": isp,
-            "budget": budget,
-            "logs": logs,
-            "blocked_today": budget["blocked_today"],
-            "provider": config,
-            "password_saved": bool(config.password),
-            "password_last4": password_last4,
-            "api_key_saved": bool(config.api_key),
-            "api_key_last4": api_key_last4,
-            "can_enable": config.can_enable,
-            "enable_missing": missing,
-            "from_domain": domain,
-            "test_block_reason": test_block_reason,
-        },
-    )
+    from apps.web.sms_views import sms_context
+
+    context = {
+        "active_nav": "notifications",
+        "isp": isp,
+        "budget": budget,
+        "logs": logs,
+        "blocked_today": budget["blocked_today"],
+        "provider": config,
+        "password_saved": bool(config.password),
+        "password_last4": password_last4,
+        "can_enable": config.can_enable,
+        "from_domain": domain,
+        "test_block_reason": test_block_reason,
+    }
+    # The SMS add-on section lives on this page now (its old page is gone).
+    context.update(sms_context(isp))
+    return render(request, "admin/notifications.html", context)
 
 
 def _parse_port(raw, fallback=587):
@@ -105,16 +92,13 @@ def email_provider_save(request):
     isp = current_isp(request)
     config = _config(isp)
 
-    provider = (request.POST.get("provider") or "smtp").strip().lower()
-    if provider not in {value for value, _ in EmailProviderConfig.PROVIDERS}:
-        provider = "smtp"
+    # Own-provider email is SMTP only; there is no provider choice any more.
     host = (request.POST.get("smtp_host") or "").strip()
     port = _parse_port(request.POST.get("smtp_port"), config.smtp_port or 587)
     tls_mode = (request.POST.get("tls_mode") or "starttls").strip().lower()
     username = (request.POST.get("username") or "").strip()
     from_email = (request.POST.get("from_email") or "").strip()
     raw_password = (request.POST.get("password") or "").strip()
-    raw_api_key = (request.POST.get("api_key") or "").strip()
     daily_raw = (request.POST.get("daily_limit") or "").strip()
     daily_limit = None
     if daily_raw:
@@ -132,22 +116,17 @@ def email_provider_save(request):
         old_password = config.get_password()
     except Exception:  # noqa: BLE001
         old_password = ""
-    try:
-        old_api_key = config.get_api_key()
-    except Exception:  # noqa: BLE001
-        old_api_key = ""
     credential_changed = (
-        provider != config.provider
+        config.provider != "smtp"
         or host != config.smtp_host
         or port != int(config.smtp_port or 587)
         or tls_mode != config.tls_mode
         or username != config.username
         or from_email != config.from_email
         or (raw_password and raw_password != old_password)
-        or (raw_api_key and raw_api_key != old_api_key)
     )
 
-    config.provider = provider
+    config.provider = "smtp"
     config.smtp_host = host[:255]
     config.smtp_port = port
     config.tls_mode = tls_mode if tls_mode in {v for v, _ in EmailProviderConfig.TLS_MODES} else "starttls"
@@ -157,8 +136,6 @@ def email_provider_save(request):
     config.fallback_to_platform = request.POST.get("fallback_to_platform") == "on"
     if raw_password:
         config.set_password(raw_password)
-    if raw_api_key:
-        config.set_api_key(raw_api_key)
 
     problem = email_providers.validate_config(config)
     if problem:
@@ -175,7 +152,7 @@ def email_provider_save(request):
         config.last_error = ""
         config.unhealthy_alerted_at = None
     config.save()
-    _audit(request, isp, "email_provider.save", detail=f"provider={provider}")
+    _audit(request, isp, "email_provider.save", detail=f"provider={config.provider}")
     messages.success(request, "Email provider saved.")
     return redirect("panel:notifications_home")
 

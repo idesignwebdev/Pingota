@@ -26,8 +26,7 @@ urlpatterns = [
     path("admin/packages/<uuid:package_id>/", admin_views.package_form, name="package_edit"),
     path("admin/revenue/", admin_views.revenue, name="revenue"),
     path("admin/settings/", admin_views.settings_view, name="settings"),
-    # SMS add-on (owner)
-    path("admin/sms/", sms_views.sms_home, name="sms_home"),
+    # SMS add-on actions (owner); the section lives on the Notifications page
     path("admin/sms/enable/", sms_views.sms_enable, name="sms_enable"),
     path("admin/sms/disable/", sms_views.sms_disable, name="sms_disable"),
     path("admin/sms/mode/", sms_views.sms_mode, name="sms_mode"),
@@ -43,8 +42,8 @@ urlpatterns = [
     path("admin/notifications/email/confirm/<str:token>/", notification_views.email_ownership_confirm, name="email_ownership_confirm"),
     path("admin/notifications/email/enable/", notification_views.email_enable, name="email_enable"),
     path("admin/notifications/email/disable/", notification_views.email_disable, name="email_disable"),
-    # Platform announcements (all panel users; opt-out is owner-only)
-    path("admin/announcements/", announcement_views.announcements_home, name="announcements"),
+    # Platform announcements arrive as dismissible toasts (no page);
+    # read/dismiss serve the toast close button, opt-out is owner-only.
     path("admin/announcements/<uuid:announcement_id>/read/", announcement_views.announcement_read, name="announcement_read"),
     path("admin/announcements/<uuid:announcement_id>/dismiss/", announcement_views.announcement_dismiss, name="announcement_dismiss"),
     path("admin/announcements/email-optout/", announcement_views.announcement_optout, name="announcement_optout"),

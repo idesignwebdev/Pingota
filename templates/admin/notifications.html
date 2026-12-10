@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Notifications</h1>
-    <p class="muted">Today's message budget for {{ isp.name }}, and your own email provider.</p>
+    <p class="muted">Today's message budget for {{ isp.name }}, and your own email and SMS providers.</p>
   </div>
   <a class="btn btn--secondary btn--sm" href="{% url 'panel:settings' %}">Back to settings</a>
 </div>
@@ -17,8 +17,6 @@
       </span>
       <h2 style="font-size:1.5rem; margin:12px 0 6px">{{ budget.isp_used }} of {{ budget.isp_limit }} used today</h2>
       <p class="small" style="margin:0; max-width:58ch">
-        {{ budget.isp_remaining }} left until midnight (Africa/Nairobi).
-        Confirmation codes and password resets still go through after the limit.
         {% if budget.blocked_today %}{{ budget.blocked_today }} message{{ budget.blocked_today|pluralize }} held today.{% endif %}
       </p>
     </div>
@@ -31,7 +29,8 @@
     <div style="height:100%; width:{{ budget.isp_percent }}%; background:var(--navy)"></div>
   </div>
   <p class="small muted" style="margin:12px 0 0">
-    Own email provider: {% if budget.own_unlimited %}no daily cap (at your cost){% else %}{{ budget.own_used }} of {{ budget.own_limit }} used today, {{ budget.own_remaining }} left{% endif %}.
+    Configure your own provider to have unlimited emails at your cost, or use the platform provider with a daily cap.
+    Own email provider: {% if budget.own_unlimited %}no daily cap {% else %}{{ budget.own_used }} of {{ budget.own_limit }} used today, {{ budget.own_remaining }} left{% endif %}.
     Each address or phone number can receive up to {{ budget.recipient_limit }} messages a day across the platform.
   </p>
 </section>
@@ -50,22 +49,13 @@
 
     <form method="post" action="{% url 'panel:email_provider_save' %}" class="stack-16" data-busy="Saving provider">
       {% csrf_token %}
-      <div class="grid-2" style="gap:16px">
-        <div>
-          <label for="email_provider">Provider</label>
-          <select id="email_provider" name="provider">
-            <option value="smtp" {% if provider.provider == "smtp" %}selected{% endif %}>SMTP</option>
-            <option value="brevo" {% if provider.provider == "brevo" %}selected{% endif %}>Brevo</option>
-          </select>
-        </div>
-        <div>
-          <label for="from_email">From address</label>
-          <input id="from_email" name="from_email" type="email" value="{{ provider.from_email }}" placeholder="mail@yourdomain.co.ke" required>
-        </div>
+      <div>
+        <label for="from_email">From address</label>
+        <input id="from_email" name="from_email" type="email" value="{{ provider.from_email }}" placeholder="mail@yourdomain.co.ke" required>
       </div>
       <div class="grid-2" style="gap:16px">
         <div>
-          <label for="smtp_host">SMTP host (SMTP only)</label>
+          <label for="smtp_host">SMTP host</label>
           <input id="smtp_host" name="smtp_host" type="text" value="{{ provider.smtp_host }}" placeholder="smtp.yourprovider.com">
         </div>
         <div>
@@ -83,22 +73,16 @@
           </select>
         </div>
         <div>
-          <label for="smtp_username">Username (SMTP only)</label>
+          <label for="smtp_username">Username</label>
           <input id="smtp_username" name="username" type="text" value="{{ provider.username }}" autocomplete="off">
         </div>
       </div>
-      <div class="grid-2" style="gap:16px">
-        <div>
-          <label for="smtp_password">SMTP password {% if password_saved %}<span class="badge badge--ok">Saved{% if password_last4 %} ····{{ password_last4 }}{% endif %}</span>{% endif %}</label>
-          <input id="smtp_password" name="password" type="password" autocomplete="new-password" placeholder="{% if password_saved %}Leave blank to keep{% else %}Paste the SMTP password{% endif %}">
-        </div>
-        <div>
-          <label for="brevo_key">Brevo API key {% if api_key_saved %}<span class="badge badge--ok">Saved{% if api_key_last4 %} ····{{ api_key_last4 }}{% endif %}</span>{% endif %}</label>
-          <input id="brevo_key" name="api_key" type="password" autocomplete="new-password" placeholder="{% if api_key_saved %}Leave blank to keep{% else %}Paste the Brevo API key{% endif %}">
-        </div>
+      <div>
+        <label for="smtp_password">SMTP password {% if password_saved %}<span class="badge badge--ok">Saved{% if password_last4 %} ····{{ password_last4 }}{% endif %}</span>{% endif %}</label>
+        <input id="smtp_password" name="password" type="password" autocomplete="new-password" placeholder="{% if password_saved %}Leave blank to keep{% else %}Paste the SMTP password{% endif %}">
       </div>
       <div>
-        <label for="daily_limit">Own-provider daily limit (blank = no cap)</label>
+        <label for="daily_limit">Own-provider daily limit (optional)</label>
         <input id="daily_limit" name="daily_limit" type="number" min="1" step="1" value="{{ provider.daily_limit|default_if_none:'' }}">
       </div>
       <label class="check">
@@ -131,14 +115,11 @@
       {% else %}
         <form method="post" action="{% url 'panel:email_enable' %}">
           {% csrf_token %}
-          <button class="btn btn--primary btn--sm" type="submit" {% if not can_enable %}disabled aria-disabled="true" aria-describedby="enable-missing"{% endif %}>Switch on</button>
+          <button class="btn btn--primary btn--sm" type="submit" {% if not can_enable %}disabled aria-disabled="true"{% endif %}>Switch on</button>
         </form>
       {% endif %}
     </div>
     {% if test_block_reason %}<p class="small" id="test-block-reason" style="margin:8px 0 0">{{ test_block_reason }}</p>{% endif %}
-    {% if not can_enable and not provider.enabled %}
-      <p class="small muted" id="enable-missing" style="margin:8px 0 0">Before switching on: {% for step in enable_missing %}{{ step }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
-    {% endif %}
 
     {% if from_domain %}
     <hr style="border:0; border-top:1px solid var(--line); margin:20px 0">

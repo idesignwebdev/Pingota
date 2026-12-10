@@ -81,8 +81,8 @@ keep their existing generic responses — throttling is never revealed there.
 ## Per-ISP own email provider
 
 `tenants.EmailProviderConfig` (one per ISP, owner-only in the panel at
-`/admin/notifications/`): SMTP (host, port, TLS mode, username, password,
-from address) or a Brevo API key. Secrets are Fernet-encrypted
+`/admin/notifications/`): SMTP only (host, port, TLS mode, username,
+password, from address) — any provider that offers SMTP works. Secrets are Fernet-encrypted
 (`core/crypto.py`, key from `FIELD_ENCRYPTION_KEY`), shown only as
 "Saved ····last4", and scrubbed from errors/logs. SMTP hosts are validated:
 private/loopback/link-local/reserved addresses (literal or resolved) and

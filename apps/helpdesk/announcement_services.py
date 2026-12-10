@@ -142,6 +142,28 @@ def banner_for(user, isp, role):
     return None, False
 
 
+def toasts_for(user, isp, role, *, limit: int = 3) -> list:
+    """Active announcements shown as dismissible toasts in the panel.
+
+    Dismissed ones never come back; ones that cannot be dismissed stay
+    until they end. ``limit`` matches the toast system's visible cap."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return []
+    active = active_announcements(isp, role)
+    reads = read_map(user, active)
+    rows = []
+    for announcement in active:
+        row = reads.get(announcement.pk)
+        if row is not None and row.dismissed_at is not None:
+            continue
+        rows.append(
+            {"announcement": announcement, "can_dismiss": bool(announcement.dismissible)}
+        )
+        if len(rows) >= limit:
+            break
+    return rows
+
+
 # --- delivery outbox --------------------------------------------------------
 
 def queue_deliveries(announcement) -> int:
@@ -196,8 +218,8 @@ def _process_email(row) -> tuple[bool, str]:
     classification = "critical" if announcement.severity == "critical" else "bulk"
     body = (
         f"{announcement.body}\n\n"
-        f"Open your Pingota panel to read this announcement: "
-        f"{settings.PUBLIC_BASE_URL}/admin/announcements/"
+        f"Open your Pingota panel to see this announcement: "
+        f"{settings.PUBLIC_BASE_URL}/admin/"
     )
     queued = send_raw(
         f"[Pingota] {announcement.title}",

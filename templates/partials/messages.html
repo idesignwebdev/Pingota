@@ -1,4 +1,4 @@
-{% if messages %}
+{% if messages or announcement_toasts %}
 <div id="toast-root" class="toast-root" role="status" aria-live="polite">
   {% for message in messages %}
     <div class="toast toast--{{ message.level_tag }}"{% if message.level_tag == 'error' %} role="alert"{% endif %}>
@@ -6,6 +6,25 @@
       <span class="toast__text">{% if message.level_tag == 'error' %}<span class="sr-only">Error: </span>{% elif message.level_tag == 'warning' %}<span class="sr-only">Warning: </span>{% elif message.level_tag == 'success' %}<span class="sr-only">Success: </span>{% endif %}{{ message }}</span>
       <button type="button" class="toast__close" aria-label="Dismiss message">&times;</button>
     </div>
+  {% endfor %}
+  {% for item in announcement_toasts %}
+    {% with announcement=item.announcement %}
+    <div class="toast toast--{% if announcement.severity == 'critical' %}error{% elif announcement.severity == 'important' %}warning{% else %}info{% endif %} toast--announcement"
+         data-announcement-dismiss="{% if item.can_dismiss %}true{% else %}false{% endif %}"
+         {% if item.can_dismiss %}data-dismiss-url="{% url 'panel:announcement_dismiss' announcement.pk %}"{% endif %}
+         role="{% if announcement.severity == 'critical' %}alert{% else %}status{% endif %}">
+      <span class="toast__icon" aria-hidden="true">{% if announcement.severity == 'critical' %}!{% else %}i{% endif %}</span>
+      <span class="toast__text"><strong class="toast__announcement-title">{{ announcement.title }}</strong><span class="toast__announcement-body">{{ announcement.body }}</span></span>
+      {% if item.can_dismiss %}
+        <form method="post" action="{% url 'panel:announcement_dismiss' announcement.pk %}" data-announcement-dismiss-form data-ajax>
+          {% csrf_token %}
+          <button type="submit" class="toast__close" aria-label="Dismiss announcement">&times;</button>
+        </form>
+      {% else %}
+        <button type="button" class="toast__close" aria-label="Dismiss message">&times;</button>
+      {% endif %}
+    </div>
+    {% endwith %}
   {% endfor %}
 </div>
 {% endif %}

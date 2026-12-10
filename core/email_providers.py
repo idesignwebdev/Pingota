@@ -1,9 +1,10 @@
 """Per-ISP own email providers: SMTP validation, sending, failure handling.
 
-An ISP may send its customer-facing mail through its own SMTP server or a
-Brevo API key instead of the platform host. Secrets always come from the
-encrypted ``EmailProviderConfig`` row, are never logged, and are scrubbed
-from every error string before it is stored or shown.
+An ISP may send its customer-facing mail through its own SMTP server
+instead of the platform host (any provider that offers SMTP works).
+Secrets always come from the encrypted ``EmailProviderConfig`` row, are
+never logged, and are scrubbed from every error string before it is stored
+or shown.
 
 SMTP hosts are SSRF-checked: private, loopback, link-local and reserved
 addresses are refused, and only ordinary mail ports are allowed.
@@ -15,7 +16,6 @@ import logging
 import socket
 from email.utils import formataddr, getaddresses
 
-import httpx
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.validators import validate_email
@@ -23,7 +23,6 @@ from django.core.exceptions import ValidationError
 
 log = logging.getLogger(__name__)
 
-BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 ALLOWED_PORTS = {25, 465, 587, 2525}
 BLOCKED_HOSTNAMES = {"localhost", "metadata.google.internal"}
 
@@ -108,10 +107,6 @@ def validate_config(config) -> str | None:
     """First plain-language problem with this config, or None when it is usable."""
     if from_email_error(config.from_email):
         return from_email_error(config.from_email)
-    if config.provider == "brevo":
-        if not config.get_api_key():
-            return "Paste the Brevo API key."
-        return None
     err = smtp_host_error(config.smtp_host, config.smtp_port)
     if err:
         return err
@@ -127,7 +122,7 @@ def scrub(text: str, config) -> str:
     cleaned = str(text or "")
     secrets = []
     try:
-        secrets = [config.get_password(), config.get_api_key()]
+        secrets = [config.get_password()]
     except Exception:  # noqa: BLE001
         secrets = []
     for secret in secrets:
@@ -150,7 +145,6 @@ def snapshot(config) -> dict:
         "tls_mode": config.tls_mode,
         "username": config.username,
         "password": config.get_password(),
-        "api_key": config.get_api_key(),
         "from_email": bare_from_email(config.from_email),
         "from_name": config.isp.name,
         "fallback_to_platform": bool(config.fallback_to_platform),
@@ -166,9 +160,7 @@ def _sender(config: dict) -> str:
 
 
 def send_via_snapshot(config: dict, subject: str, text: str, html: str | None, recipients: list[str]) -> tuple[bool, str]:
-    """Send through the ISP provider in the snapshot. Returns (ok, error)."""
-    if config.get("provider") == "brevo":
-        return _send_brevo(config, subject, text, html, recipients)
+    """Send through the ISP's own SMTP server. Returns (ok, error)."""
     return _send_smtp(config, subject, text, html, recipients)
 
 
@@ -205,35 +197,9 @@ def _send_smtp(config: dict, subject: str, text: str, html: str | None, recipien
     return False, "The mail server did not accept the message."
 
 
-def _send_brevo(config: dict, subject: str, text: str, html: str | None, recipients: list[str]) -> tuple[bool, str]:
-    api_key = config.get("api_key") or ""
-    if not api_key:
-        return False, "The Brevo API key is missing."
-    payload = {
-        "sender": {"name": config.get("from_name") or "Pingota", "email": config.get("from_email") or ""},
-        "to": [{"email": address} for address in recipients],
-        "subject": subject,
-        "textContent": text,
-    }
-    if html:
-        payload["htmlContent"] = html
-    try:
-        with httpx.Client(timeout=int(getattr(settings, "EMAIL_TIMEOUT", 10))) as client:
-            resp = client.post(
-                BREVO_URL,
-                json=payload,
-                headers={"api-key": api_key, "Accept": "application/json", "Content-Type": "application/json"},
-            )
-    except Exception as exc:  # noqa: BLE001
-        return False, _clean_error(exc, config)
-    if resp.status_code >= 400:
-        return False, f"Brevo returned HTTP {resp.status_code}."
-    return True, ""
-
-
 def _clean_error(exc: Exception, config: dict) -> str:
     text = str(exc)
-    for secret in (config.get("password"), config.get("api_key")):
+    for secret in (config.get("password"),):
         if secret:
             text = text.replace(secret, "••••")
     platform_password = getattr(settings, "EMAIL_HOST_PASSWORD", "")

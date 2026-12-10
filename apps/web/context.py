@@ -25,27 +25,17 @@ def branding(request):
         except Exception:  # noqa: BLE001 - a badge must not break every page
             log.warning("help badge count failed", exc_info=True)
             help_unread_count = 0
-    announcement_banner = None
-    announcement_can_dismiss = False
-    announcement_unread_count = 0
-    announcement_recent = []
-    if membership is not None and getattr(user, "is_authenticated", False):
+    announcement_toasts = []
+    support_view = getattr(request, "support_view", None)
+    if membership is not None and getattr(user, "is_authenticated", False) and not support_view:
         try:
             from apps.helpdesk import announcement_services
 
             role = getattr(membership, "role", "")
             isp = membership.isp
-            announcement_banner, announcement_can_dismiss = announcement_services.banner_for(user, isp, role)
-            announcement_unread_count = announcement_services.unread_count(user, isp, role)
-            active = announcement_services.active_announcements(isp, role)
-            reads = announcement_services.read_map(user, active)
-            announcement_recent = [
-                {"announcement": item, "read": bool(reads.get(item.pk) and reads[item.pk].read_at)}
-                for item in active
-                if not (reads.get(item.pk) and reads[item.pk].dismissed_at)
-            ][:5]
-        except Exception:  # noqa: BLE001 - a banner must not break every page
-            log.warning("announcement banner failed", exc_info=True)
+            announcement_toasts = announcement_services.toasts_for(user, isp, role)
+        except Exception:  # noqa: BLE001 - a toast must not break every page
+            log.warning("announcement toasts failed", exc_info=True)
     platform_unread_count = 0
     platform_role = ""
     if membership is None and getattr(user, "is_authenticated", False):
@@ -65,7 +55,6 @@ def branding(request):
             log.warning("platform badge count failed", exc_info=True)
             platform_unread_count = 0
             platform_role = ""
-    support_view = getattr(request, "support_view", None)
     return {
         "brand_name": "Pingota",
         "brand_tagline": "Hotspot billing and network control",
@@ -74,10 +63,7 @@ def branding(request):
         "year": timezone.now().year,
         "currency": (isp.currency if isp else settings.PAYMENT_DEFAULT_CURRENCY),
         "help_unread_count": help_unread_count,
-        "announcement_banner": announcement_banner,
-        "announcement_can_dismiss": announcement_can_dismiss,
-        "announcement_unread_count": announcement_unread_count,
-        "announcement_recent": announcement_recent,
+        "announcement_toasts": announcement_toasts,
         "support_view": support_view,
         "support_view_can_see_phones": bool(support_view and support_view.get("can_see_phones")),
         "platform_unread_count": platform_unread_count,

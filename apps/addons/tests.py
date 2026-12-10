@@ -428,7 +428,7 @@ class SMSPageIsolationTests(SMSBase):
     def test_owner_page_only_shows_own_wallet(self):
         Wallet.objects.create(isp=self.other, balance=Decimal("999.00"))
         self.client.force_login(self.owner)
-        resp = self.client.get(reverse("panel:sms_home"))
+        resp = self.client.get(reverse("panel:notifications_home"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "KES 100.00")
         self.assertNotContains(resp, "999.00")
@@ -444,7 +444,17 @@ class SMSPageIsolationTests(SMSBase):
     def test_staff_cannot_open_owner_billing_page(self):
         staff = make_operator(self.isp, "alpha-staff", "staff")
         self.client.force_login(staff)
-        self.assertEqual(self.client.get(reverse("panel:sms_home")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("panel:notifications_home")).status_code, 403)
+
+    def test_sms_section_lives_on_notifications_page(self):
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:notifications_home"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="sms"')
+        self.assertContains(resp, "Wallet transactions")
+        self.assertContains(resp, "Sent messages")
+        # The old standalone SMS page is gone.
+        self.assertEqual(self.client.get("/admin/sms/").status_code, 404)
 
     def test_enable_and_disable_write_audit(self):
         self.client.force_login(self.owner)
@@ -464,7 +474,7 @@ class SMSPageIsolationTests(SMSBase):
         config.set_api_key("super-secret-key")
         config.save()
         self.client.force_login(self.owner)
-        resp = self.client.get(reverse("panel:sms_home"))
+        resp = self.client.get(reverse("panel:notifications_home"))
         self.assertNotContains(resp, "super-secret-key")
         self.assertContains(resp, "Saved")
         self.assertNotEqual(config.api_key, "super-secret-key")

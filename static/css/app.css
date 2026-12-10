@@ -1701,7 +1701,18 @@ textarea[aria-invalid="true"] {
   display: flex;
   gap: 22px;
   padding: 10px 0 12px;
-  flex-wrap: wrap;
+  /* One line on desktop; scrolls sideways instead of wrapping if narrow. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.panel__nav::-webkit-scrollbar {
+  display: none;
+}
+
+.panel__nav a {
+  white-space: nowrap;
 }
 
 .panel__account {
@@ -2397,6 +2408,27 @@ tbody tr:hover {
 
 .toast__close:hover {
   color: var(--orange);
+}
+
+/* Announcement toasts stay until dismissed (see toast.js). */
+.toast--announcement .toast__text {
+  max-height: 38vh;
+  overflow-y: auto;
+}
+
+.toast__announcement-title {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: 700;
+}
+
+.toast__announcement-body {
+  white-space: pre-line;
+}
+
+.toast--announcement form {
+  margin: 0;
+  display: flex;
 }
 
 @media (max-width: 600px) {

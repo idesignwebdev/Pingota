@@ -702,6 +702,7 @@ def settings_view(request):
             ),
             "webhook_url": f"{settings.PUBLIC_BASE_URL}/payments/webhook/paystack/{isp.slug}/",
             "mpesa_callback_url": f"{settings.PUBLIC_BASE_URL}/payments/mpesa/callback/{isp.slug}/",
+            "announcement_email_optout": bool(getattr(isp, "announcement_email_optout", False)),
         },
     )
 

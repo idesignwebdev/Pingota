@@ -1,4 +1,4 @@
-"""Platform announcements: targeting, panel banner/bell, delivery, audit."""
+"""Platform announcements: targeting, panel toasts, delivery, audit."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -58,7 +58,8 @@ class PanelAnnouncementTests(TestCase):
         self.assertContains(self.client.get(reverse("panel:overview")), "Alpha only notice")
         self.client.force_login(self.beta_owner)
         self.assertNotContains(self.client.get(reverse("panel:overview")), "Alpha only notice")
-        self.assertNotContains(self.client.get(reverse("panel:announcements")), "Alpha only notice")
+        # There is no announcements page any more.
+        self.assertEqual(self.client.get("/admin/announcements/").status_code, 404)
 
     def test_plan_audience_and_all_audience(self):
         announcement("For every network")
@@ -68,24 +69,24 @@ class PanelAnnouncementTests(TestCase):
         planned.save(update_fields=["audience_type", "audience_plans"])
 
         self.client.force_login(self.alpha_owner)
-        page = self.client.get(reverse("panel:announcements"))
+        page = self.client.get(reverse("panel:overview"))
         self.assertContains(page, "For every network")
         self.assertNotContains(page, "Growth plan notice")
 
         self.client.force_login(self.beta_owner)
-        page = self.client.get(reverse("panel:announcements"))
+        page = self.client.get(reverse("panel:overview"))
         self.assertContains(page, "For every network")
         self.assertContains(page, "Growth plan notice")
 
     def test_owners_only_filter(self):
         item = announcement("Owners only notice", owners_only=True)
         self.client.force_login(self.alpha_owner)
-        self.assertContains(self.client.get(reverse("panel:announcements")), "Owners only notice")
+        self.assertContains(self.client.get(reverse("panel:overview")), "Owners only notice")
         self.client.force_login(self.alpha_staff)
-        self.assertNotContains(self.client.get(reverse("panel:announcements")), "Owners only notice")
+        self.assertNotContains(self.client.get(reverse("panel:overview")), "Owners only notice")
         self.assertNotContains(self.client.get(reverse("panel:overview")), "Owners only notice")
 
-    def test_schedule_windows_control_banner_and_unread(self):
+    def test_schedule_windows_control_toasts(self):
         future = announcement("Future maintenance", starts_at=NOW + timedelta(hours=3))
         ended = announcement("Ended incident", ends_at=NOW - timedelta(minutes=5))
         live = announcement("Live notice")
@@ -93,14 +94,9 @@ class PanelAnnouncementTests(TestCase):
         self.client.force_login(self.alpha_owner)
         overview = self.client.get(reverse("panel:overview"))
         self.assertContains(overview, "Live notice")
+        self.assertContains(overview, "toast--announcement")
         self.assertNotContains(overview, "Future maintenance")
         self.assertNotContains(overview, "Ended incident")
-        self.assertContains(overview, "1 unread")
-
-        page = self.client.get(reverse("panel:announcements"))
-        self.assertContains(page, "Future maintenance")
-        self.assertContains(page, "Scheduled")
-        self.assertContains(page, "Africa/Nairobi")
         self.assertTrue(future.is_active() is False)
         self.assertTrue(ended.is_active() is False)
         self.assertTrue(live.is_active())
@@ -123,6 +119,7 @@ class PanelAnnouncementTests(TestCase):
         self.client.force_login(self.alpha_owner)
         overview = self.client.get(reverse("panel:overview"))
         self.assertContains(overview, "Critical outage")
+        self.assertContains(overview, 'data-announcement-dismiss="false"')
         self.assertNotContains(overview, f"/admin/announcements/{item.pk}/dismiss/")
 
         self.client.post(reverse("panel:announcement_dismiss", args=[item.pk]))
@@ -136,20 +133,51 @@ class PanelAnnouncementTests(TestCase):
             body='<img src=x onerror="alert(2)">\nSecond line',
         )
         self.client.force_login(self.alpha_owner)
-        page = self.client.get(reverse("panel:announcements"))
+        page = self.client.get(reverse("panel:overview"))
         self.assertContains(page, "&lt;script&gt;")
         self.assertNotContains(page, "<script>alert(1)</script>")
         self.assertNotContains(page, "<img src=x onerror=")
         self.assertContains(page, "Second line")
 
-    def test_opening_announcements_page_marks_read(self):
+    def test_announcement_toast_stays_until_dismissed(self):
         item = announcement("Read me notice")
         self.client.force_login(self.alpha_owner)
-        self.client.get(reverse("panel:announcements"))
+        # Showing the toast does not mark it read; dismissing it does.
+        self.assertContains(self.client.get(reverse("panel:overview")), "toast--announcement")
+        self.assertFalse(AnnouncementRead.objects.filter(announcement=item, user=self.alpha_owner).exists())
+        self.client.post(
+            reverse("panel:announcement_dismiss", args=[item.pk]),
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+        )
         row = AnnouncementRead.objects.get(announcement=item, user=self.alpha_owner)
         self.assertIsNotNone(row.read_at)
+        self.assertIsNotNone(row.dismissed_at)
+        self.assertNotContains(self.client.get(reverse("panel:overview")), "Read me notice")
+
+    def test_removed_pages_are_not_linked_in_nav(self):
+        self.client.force_login(self.alpha_owner)
         overview = self.client.get(reverse("panel:overview"))
-        self.assertNotContains(overview, "1 unread")
+        self.assertNotContains(overview, 'href="/admin/support/"')
+        self.assertNotContains(overview, 'href="/admin/announcements/"')
+        self.assertNotContains(overview, 'href="/admin/sms/"')
+        self.assertNotContains(overview, ">Customer chat</a>")
+        self.assertEqual(self.client.get("/admin/sms/").status_code, 404)
+
+    def test_announcement_email_toggle_lives_on_settings(self):
+        self.client.force_login(self.alpha_owner)
+        page = self.client.get(reverse("panel:settings"))
+        self.assertContains(page, "Stop non-critical announcement emails to this network")
+        self.assertContains(page, reverse("panel:announcement_optout"))
+        response = self.client.post(reverse("panel:announcement_optout"), {"email_optout": "on"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("panel:settings"))
+        self.alpha.refresh_from_db()
+        self.assertTrue(self.alpha.announcement_email_optout)
+
+        self.client.force_login(self.alpha_staff)
+        self.assertEqual(
+            self.client.post(reverse("panel:announcement_optout"), {"email_optout": "on"}).status_code, 403
+        )
 
 
 class PlatformAnnouncementTests(TestCase):
@@ -253,11 +281,13 @@ class PlatformAnnouncementTests(TestCase):
         item.refresh_from_db()
         self.assertIsNotNone(item.edited_at)
 
+        # The edited announcement reaches the ISP panel as a toast.
+        self.client.force_login(self.alpha_owner)
+        self.assertContains(self.client.get(reverse("panel:overview")), "Original notice edited")
+        self.client.force_login(self.admin)
+
         self.client.post(reverse("platform:announcement_action", args=[item.pk]), {"action": "archive"})
         item.refresh_from_db()
         self.assertEqual(item.status, "archived")
         for action in ["announcement.duplicate", "announcement.edit", "announcement.archive"]:
             self.assertTrue(PlatformAuditLog.objects.filter(action=action).exists(), action)
-
-        self.client.force_login(self.alpha_owner)
-        self.assertContains(self.client.get(reverse("panel:announcements")), "Edited")

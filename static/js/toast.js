@@ -62,6 +62,7 @@
 
   function arm(el) {
     var st = state(el);
+    if (!isFinite(st.remaining)) return; // persistent toasts (announcements)
     if (st.timer) window.clearTimeout(st.timer);
     st.started = Date.now();
     st.timer = window.setTimeout(function () { dismiss(el); }, st.remaining);
@@ -78,13 +79,30 @@
   function wire(el, level) {
     var st = state(el);
     st.level = level;
-    st.remaining = DURATIONS[level];
+    // Announcement toasts stay until dismissed by the user; dismissing a
+    // dismissible one also records the dismissal on the server.
+    st.remaining = el.classList.contains("toast--announcement") ? Infinity : DURATIONS[level];
     el.addEventListener("mouseenter", function () { pause(el); });
     el.addEventListener("mouseleave", function () { arm(el); });
     el.addEventListener("focusin", function () { pause(el); });
     el.addEventListener("focusout", function () { arm(el); });
     var close = el.querySelector(".toast__close");
-    if (close) close.addEventListener("click", function () { dismiss(el); });
+    var dismissForm = el.querySelector("[data-announcement-dismiss-form]");
+    if (dismissForm && el.dataset.dismissUrl) {
+      dismissForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        fetch(dismissForm.action, {
+          method: "POST",
+          body: new FormData(dismissForm),
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" }
+        }).then(function (response) {
+          if (response.ok) dismiss(el);
+        }).catch(function () { /* keep the toast; the form still works without JS fetch */ });
+      });
+    } else if (close) {
+      close.addEventListener("click", function () { dismiss(el); });
+    }
     arm(el);
   }
 

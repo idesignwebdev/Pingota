@@ -1,38 +1,24 @@
-"""ISP panel announcements: banner targets, history, read/dismiss, opt-out."""
+"""ISP panel announcements: dismissible toasts, read/dismiss, email opt-out.
+
+There is no announcements page any more: active announcements reach the
+panel as dismissible toasts (see partials/messages.html). The email
+opt-out toggle lives on the Settings page; these endpoints stay so the
+toast close button can dismiss server-side."""
 from __future__ import annotations
 
 import logging
 from urllib.parse import urlparse
 
 from django.contrib import messages
-from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
-from django.views.decorators.http import require_GET, require_POST
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.views.decorators.http import require_POST
 
 from apps.helpdesk import announcement_services
 from apps.helpdesk.models import Announcement
 from apps.web.admin_views import current_isp, owner_required, panel_required
 
 log = logging.getLogger(__name__)
-
-
-def _window_label(announcement, now=None) -> str:
-    current = now or timezone.now()
-    parts = []
-    if announcement.starts_at:
-        local = timezone.localtime(announcement.starts_at)
-        if announcement.starts_at > current:
-            delta = announcement.starts_at - current
-            hours, remainder = divmod(int(delta.total_seconds()), 3600)
-            minutes = remainder // 60
-            when = f"in {hours} h {minutes} min" if hours else f"in {minutes} min"
-            parts.append(f"Starts {local:%d %b %Y %H:%M} ({when})")
-        else:
-            parts.append(f"From {local:%d %b %Y %H:%M}")
-    if announcement.ends_at:
-        local = timezone.localtime(announcement.ends_at)
-        parts.append(f"until {local:%d %b %Y %H:%M}")
-    return (" · ".join(parts) + " Africa/Nairobi") if parts else ""
 
 
 def _safe_back(request, fallback):
@@ -53,40 +39,10 @@ def _targeted(request, announcement_id):
     return isp, announcement
 
 
-@panel_required
-@require_GET
-def announcements_home(request):
-    isp = current_isp(request)
-    role = request.membership.role
-    announcements = announcement_services.visible_announcements(isp, role)
-    # Opening this page marks what is on it as read for this user.
-    for announcement in announcements:
-        if announcement.effective_status() in {"published", "scheduled"}:
-            announcement_services.mark_read(announcement, request.user, isp)
-    reads = announcement_services.read_map(request.user, announcements)
-    rows = []
-    for announcement in announcements:
-        row = reads.get(announcement.pk)
-        rows.append(
-            {
-                "announcement": announcement,
-                "read": bool(row and row.read_at),
-                "dismissed": bool(row and row.dismissed_at),
-                "can_dismiss": bool(announcement.dismissible),
-                "window": _window_label(announcement),
-                "display_status": announcement.effective_status(),
-            }
-        )
-    return render(
-        request,
-        "admin/announcements.html",
-        {
-            "active_nav": "announcements",
-            "isp": isp,
-            "rows": rows,
-            "email_optout": bool(getattr(isp, "announcement_email_optout", False)),
-            "is_owner": role == "owner",
-        },
+def _is_ajax(request) -> bool:
+    return (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in request.headers.get("Accept", "")
     )
 
 
@@ -95,7 +51,9 @@ def announcements_home(request):
 def announcement_read(request, announcement_id):
     isp, announcement = _targeted(request, announcement_id)
     announcement_services.mark_read(announcement, request.user, isp)
-    return redirect(f"/admin/announcements/#announcement-{announcement.pk}")
+    if _is_ajax(request):
+        return JsonResponse({"ok": True})
+    return redirect(_safe_back(request, "/admin/"))
 
 
 @panel_required
@@ -104,8 +62,14 @@ def announcement_dismiss(request, announcement_id):
     isp, announcement = _targeted(request, announcement_id)
     result = announcement_services.mark_dismissed(announcement, request.user, isp)
     if result is None:
+        if _is_ajax(request):
+            return JsonResponse(
+                {"ok": False, "error": "This announcement stays here until it ends."}, status=400
+            )
         messages.error(request, "This announcement stays here until it ends.")
-    return redirect(_safe_back(request, "/admin/announcements/"))
+    elif _is_ajax(request):
+        return JsonResponse({"ok": True})
+    return redirect(_safe_back(request, "/admin/"))
 
 
 @owner_required
@@ -115,4 +79,4 @@ def announcement_optout(request):
     isp.announcement_email_optout = request.POST.get("email_optout") == "on"
     isp.save(update_fields=["announcement_email_optout"])
     messages.success(request, "Announcement email setting saved.")
-    return redirect("panel:announcements")
+    return redirect("panel:settings")

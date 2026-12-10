@@ -235,7 +235,10 @@ class SmsBudgetTests(BudgetTestCase):
 
 def make_provider(isp, **overrides):
     fields = {
-        "provider": "brevo",
+        "provider": "smtp",
+        "smtp_host": "smtp.isp.example",
+        "smtp_port": 587,
+        "username": "mailer1",
         "enabled": True,
         "healthy": True,
         "from_email": "mail@isp.example",
@@ -244,7 +247,6 @@ def make_provider(isp, **overrides):
     }
     fields.update(overrides)
     config = EmailProviderConfig.objects.create(isp=isp, **fields)
-    config.set_api_key("brevo-secret-key-9999")
     config.set_password("smtp-secret-9999")
     config.save()
     return config
@@ -261,28 +263,29 @@ class OwnEmailProviderTests(BudgetTestCase):
 
     def test_customer_mail_uses_own_provider_not_platform(self):
         make_provider(self.isp)
-        with mock.patch("core.email_providers._send_brevo", return_value=(True, "")) as brevo:
+        with mock.patch("core.email_providers._send_smtp", return_value=(True, "")) as smtp:
             mailer.send_raw("Receipt", "Body", "guest@example.com", isp=self.isp, classification="normal")
-        brevo.assert_called_once()
-        snapshot = brevo.call_args.args[0]
+        smtp.assert_called_once()
+        snapshot = smtp.call_args.args[0]
         self.assertEqual(snapshot["from_email"], "mail@isp.example")
+        self.assertEqual(snapshot["smtp_host"], "smtp.isp.example")
         self.assertEqual(len(mail.outbox), 0)
 
     def test_platform_mail_stays_on_platform_provider(self):
         make_provider(self.isp)
-        with mock.patch("core.email_providers._send_brevo", return_value=(True, "")) as brevo:
+        with mock.patch("core.email_providers._send_smtp", return_value=(True, "")) as smtp:
             mailer.password_reset_email(
                 "ops@example.com", business_name=self.isp.name, reset_url="https://x/reset/", isp=self.isp
             )
-        brevo.assert_not_called()
+        smtp.assert_not_called()
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["ops@example.com"])
 
     def test_one_isps_provider_is_never_used_for_another(self):
         make_provider(self.isp)
-        with mock.patch("core.email_providers._send_brevo", return_value=(True, "")) as brevo:
+        with mock.patch("core.email_providers._send_smtp", return_value=(True, "")) as smtp:
             mailer.send_raw("Receipt", "Body", "guest@example.com", isp=self.other, classification="normal")
-        brevo.assert_not_called()
+        smtp.assert_not_called()
         self.assertEqual(len(mail.outbox), 1)
 
     def test_failure_marks_unhealthy_without_silent_fallback_and_alerts_once(self):
@@ -398,40 +401,40 @@ class OwnEmailProviderTests(BudgetTestCase):
         )
         alpha = EmailProviderConfig.objects.get(isp=self.isp)
         beta = EmailProviderConfig.objects.get(isp=self.other)
-        self.assertEqual(alpha.smtp_host, "")
+        self.assertEqual(alpha.smtp_host, "smtp.isp.example")
         self.assertEqual(beta.smtp_host, "smtp.beta.example")
 
-    def test_brevo_payload_uses_key_in_header_only(self):
-        captured = {}
-
-        class FakeResponse:
-            status_code = 201
-
-        class FakeClient:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def post(self, url, json=None, headers=None):
-                captured["url"] = url
-                captured["json"] = json
-                captured["headers"] = headers
-                return FakeResponse()
-
+    def test_smtp_only_dispatch_and_no_provider_choice(self):
         config = make_provider(self.isp)
         snap = email_providers.snapshot(config)
-        with mock.patch("core.email_providers.httpx.Client", FakeClient):
+        self.assertEqual(snap["provider"], "smtp")
+        self.assertNotIn("api_key", snap)
+        self.assertFalse(hasattr(email_providers, "_send_brevo"))
+        with mock.patch("core.email_providers._send_smtp", return_value=(True, "")) as smtp:
             ok, error = email_providers.send_via_snapshot(snap, "Subj", "Body", None, ["guest@example.com"])
         self.assertTrue(ok, error)
-        self.assertEqual(captured["headers"]["api-key"], "brevo-secret-key-9999")
-        self.assertEqual(captured["json"]["sender"]["email"], "mail@isp.example")
-        self.assertEqual(captured["json"]["to"], [{"email": "guest@example.com"}])
-        self.assertNotIn("brevo-secret-key-9999", str(captured["json"]))
+        smtp.assert_called_once()
+        # The panel offers no provider choice and no Brevo field any more,
+        # and the removed helper line under "Switch it on" is gone too.
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("panel:notifications_home"))
+        self.assertNotContains(page, "Brevo")
+        self.assertNotContains(page, 'name="provider"')
+        self.assertNotContains(page, "Before switching on:")
+
+    def test_save_ignores_posted_provider_choice(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("panel:email_provider_save"),
+            {
+                "provider": "brevo", "smtp_host": "smtp.isp.example", "smtp_port": "587",
+                "tls_mode": "starttls", "username": "mailer1", "password": "TopSecret-12345",
+                "from_email": "mail@isp.example", "daily_limit": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        config = EmailProviderConfig.objects.get(isp=self.isp)
+        self.assertEqual(config.provider, "smtp")
 
     def test_platform_notifications_page_renders(self):
         admin = get_user_model().objects.create_superuser(

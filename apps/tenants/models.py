@@ -556,7 +556,7 @@ class NotificationLog(UUIDModel):
 
 
 class EmailProviderConfig(UUIDModel):
-    """An ISP's own email provider (SMTP or Brevo), opt-in per ISP.
+    """An ISP's own SMTP email provider, opt-in per ISP.
 
     Secrets are Fernet-encrypted and never rendered or logged. The provider
     can only be enabled after a successful test send and after the operator
@@ -564,7 +564,7 @@ class EmailProviderConfig(UUIDModel):
     credential resets both proofs.
     """
 
-    PROVIDERS = [("smtp", "SMTP"), ("brevo", "Brevo")]
+    PROVIDERS = [("smtp", "SMTP")]
     TLS_MODES = [("starttls", "STARTTLS"), ("ssl", "SSL/TLS"), ("none", "No encryption")]
 
     isp = models.OneToOneField(Isp, on_delete=models.CASCADE, related_name="email_provider")
@@ -581,7 +581,7 @@ class EmailProviderConfig(UUIDModel):
     tls_mode = models.CharField(max_length=16, choices=TLS_MODES, default="starttls")
     username = models.CharField(max_length=255, blank=True)
     password = models.CharField(max_length=1024, blank=True)  # encrypted
-    api_key = models.CharField(max_length=1024, blank=True)  # encrypted (Brevo)
+    api_key = models.CharField(max_length=1024, blank=True)  # legacy, unused
 
     from_email = models.EmailField(blank=True)
     daily_limit = models.PositiveIntegerField(
@@ -612,12 +612,6 @@ class EmailProviderConfig(UUIDModel):
 
     def get_password(self) -> str:
         return decrypt(self.password)
-
-    def set_api_key(self, raw: str) -> None:
-        self.api_key = encrypt(raw) if raw else ""
-
-    def get_api_key(self) -> str:
-        return decrypt(self.api_key)
 
     @property
     def ownership_confirmed(self) -> bool:

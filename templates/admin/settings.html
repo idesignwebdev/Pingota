@@ -15,6 +15,7 @@
     <a href="#paystack">Paystack</a>
     <a href="#mpesa">M-Pesa</a>
     <a href="#network">Network details</a>
+    <a href="#announcements">Announcements</a>
   </nav>
 
   <div class="settings-sections stack-24">
@@ -214,6 +215,19 @@
       <p class="small" style="margin:0">
         Capture page: <a href="/portal/{{ isp.slug }}/" target="_blank" rel="noopener">/portal/{{ isp.slug }}/</a>
       </p>
+    </section>
+
+    <section id="announcements" class="card stack-16" style="scroll-margin-top:96px">
+      <h2 style="font-size:1.3rem; margin:0">Announcements</h2>
+      <p class="small" style="margin:0">Pingota announcements arrive as dismissible toasts in this panel.</p>
+      <form method="post" action="{% url 'panel:announcement_optout' %}" class="stack-8">
+        {% csrf_token %}
+        <label class="check">
+          <input type="checkbox" name="email_optout" {% if announcement_email_optout %}checked{% endif %}>
+          Stop non-critical announcement emails to this network
+        </label>
+        <div><button class="btn btn--secondary btn--sm" type="submit">Save email setting</button></div>
+      </form>
     </section>
   </div>
 </div>
