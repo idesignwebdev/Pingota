@@ -270,6 +270,41 @@ class ToolScopeTests(AssistantBase):
         result = run_tool(self.isp, self.conv, "delete_everything", {})
         self.assertIn("not available", result["error"])
 
+    def test_revenue_summary_totals_paid_only_for_this_isp(self):
+        package = Package.objects.create(
+            isp=self.isp, name="Day", price=Decimal("50.00"), duration_minutes=1440
+        )
+        now = timezone.now()
+        Payment.objects.create(
+            isp=self.isp, package=package, reference="REV-1",
+            amount=Decimal("50.00"), status="paid", paid_at=now,
+        )
+        Payment.objects.create(
+            isp=self.isp, package=package, reference="REV-2",
+            amount=Decimal("30.00"), status="paid", paid_at=now - timedelta(days=3),
+        )
+        Payment.objects.create(
+            isp=self.isp, package=package, reference="REV-3",
+            amount=Decimal("999.00"), status="pending",
+        )
+        other_package = Package.objects.create(
+            isp=self.other, name="Day", price=Decimal("50.00"), duration_minutes=1440
+        )
+        Payment.objects.create(
+            isp=self.other, package=other_package, reference="REV-9",
+            amount=Decimal("500.00"), status="paid", paid_at=now,
+        )
+        result = run_tool(self.isp, self.conv, "get_revenue_summary", {})
+        windows = result["windows"]
+        self.assertEqual(windows["last_24_hours"]["KES"]["total"], "50.00")
+        self.assertEqual(windows["last_24_hours"]["KES"]["payments"], 1)
+        self.assertEqual(windows["last_7_days"]["KES"]["total"], "80.00")
+        self.assertEqual(windows["last_30_days"]["KES"]["total"], "80.00")
+        self.assertEqual(result["pending_last_24_hours"], 1)
+        payload = json.dumps(result)
+        self.assertNotIn("500.00", payload)
+        self.assertNotIn("REV-9", payload)
+
 
 class AskTests(AssistantBase):
     def test_prompt_injection_tool_call_cannot_read_other_tenant(self):

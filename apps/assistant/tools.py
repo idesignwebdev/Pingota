@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Q
+from django.db.models import Count, Q, Sum
+from django.utils import timezone
 
 from apps.addons.models import Addon, TenantAddon, Wallet
 from apps.addons.services import tenant_has_addon
@@ -24,6 +26,7 @@ from apps.tenants.models import Router
 TOOL_NAMES = {
     "get_router_status",
     "get_recent_payment_status",
+    "get_revenue_summary",
     "get_sms_balance",
     "get_recent_errors",
 }
@@ -80,6 +83,18 @@ TOOL_SCHEMAS = [
         "description": (
             "List the most recent errors and warnings on the current network. "
             "Use it for router, payment, or provisioning failures."
+        ),
+        "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "get_revenue_summary",
+        "description": (
+            "Read paid revenue totals for the current network over the last "
+            "24 hours, 7 days and 30 days, by currency, plus how many "
+            "payments are still pending in the last 24 hours. Use it when "
+            "the operator asks how much revenue there was, or how many "
+            "sales there were, in a period. Totals only; never pass a "
+            "tenant id or a customer identifier."
         ),
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
@@ -206,11 +221,35 @@ def _recent_errors(isp, args: dict) -> dict:
     return {"errors": rows}
 
 
+def _revenue_summary(isp, args: dict) -> dict:
+    now = timezone.now()
+    windows = {}
+    for label, days in (("last_24_hours", 1), ("last_7_days", 7), ("last_30_days", 30)):
+        rows = (
+            Payment.objects.filter(isp=isp, status="paid", paid_at__gte=now - timedelta(days=days))
+            .values("currency")
+            .annotate(total=Sum("amount"), payments=Count("id"))
+            .order_by("currency")
+        )
+        windows[label] = {
+            (row["currency"] or isp.currency): {
+                "total": str(row["total"] or Decimal("0.00")),
+                "payments": row["payments"],
+            }
+            for row in rows
+        }
+    pending = Payment.objects.filter(
+        isp=isp, status="pending", created_at__gte=now - timedelta(days=1)
+    ).count()
+    return {"windows": windows, "pending_last_24_hours": pending, "currency": isp.currency}
+
+
 _RUNNERS = {
     "get_router_status": _router_status,
     "get_recent_payment_status": _payment_status,
     "get_sms_balance": _sms_balance,
     "get_recent_errors": _recent_errors,
+    "get_revenue_summary": _revenue_summary,
 }
 
 

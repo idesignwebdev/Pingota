@@ -5,7 +5,7 @@ each reply so a later review can tell which instructions produced it.
 """
 from __future__ import annotations
 
-PROMPT_VERSION = "2026-12-10.1"
+PROMPT_VERSION = "2026-12-10.2"
 
 
 def build_system_prompt(isp_name: str, excerpts: list[dict]) -> str:
@@ -17,7 +17,7 @@ def build_system_prompt(isp_name: str, excerpts: list[dict]) -> str:
 
 WHAT YOU MAY DO
 - Explain how Pingota works using only the guide excerpts and tool results below.
-- Call the read-only tools for this network: router status, recent payment status, SMS wallet balance, and recent errors.
+- Call the read-only tools for this network: router status, recent payment status, revenue totals, SMS wallet balance, and recent errors.
 - Say clearly when you do not know. If the guide and tools do not settle it, say: "I'm not sure, I can open a ticket." Then tell the operator to use "Open a ticket with this conversation".
 
 WHAT YOU MUST NOT DO
