@@ -20,7 +20,7 @@
         <p class="small" style="margin:0; max-width:58ch">
           {% if enabled %}
             {% if tenant_addon.mode == "platform" %}Sending from Pingota credits at KES {{ price }} per message part.
-            {% else %}Sending through your own provider. Pingota does not charge per message in this mode.{% endif %}
+            {% else %}Sending through your own provider.{% endif %}
           {% else %}
             Customer texts are paused for {{ isp.name }}. Nothing is charged and no message is queued until you enable the add-on.
           {% endif %}
@@ -116,7 +116,7 @@
 
 <section class="card" style="margin-top:24px">
   <h2 style="font-size:1.3rem; margin:0 0 4px">Own provider</h2>
-  <p class="small">Only used when the mode above is Own provider. The API key is encrypted and never shown again after saving.</p>
+  <p class="small">Configure your own SMS provider. The API key is encrypted and never shown again after saving.</p>
   <form method="post" action="{% url 'panel:sms_provider_save' %}" class="stack-16" style="margin-top:16px" data-busy="Saving provider">
     {% csrf_token %}
     <div class="grid-2" style="gap:16px">
@@ -162,7 +162,6 @@
   <form method="post" action="{% url 'panel:sms_test' %}" style="margin-top:12px" data-busy="Sending test SMS">
     {% csrf_token %}
     <button class="btn btn--quiet btn--sm" type="submit">Send test SMS</button>
-    <span class="small muted">Uses the network support phone as the recipient. Nothing is charged.</span>
   </form>
   {% if provider.last_tested_at %}
     <p class="small" style="margin-top:8px">

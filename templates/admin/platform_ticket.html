@@ -34,7 +34,7 @@
     <form method="post" action="{% url 'platform:support_reply' selected.id %}" class="stack-8 pticket-composer" id="reply-form" data-busy="Sending reply">
       {% csrf_token %}
       <label for="platform-reply" class="small">Reply</label>
-      <textarea id="platform-reply" name="body" rows="3" maxlength="5000" required placeholder="Answer the ISP. Ctrl+Enter sends."></textarea>
+      <textarea id="platform-reply" name="body" rows="3" maxlength="5000" required placeholder="Your reply..."></textarea>
       <div class="pticket-actions">
         <label class="check" style="margin:0"><input type="checkbox" name="internal" id="internal-note"> Internal note</label>
         <span class="pticket-actions__spacer"></span>
@@ -42,7 +42,6 @@
         <button class="btn btn--secondary btn--sm" type="submit" name="outcome" value="pending">Send and set pending</button>
         <button class="btn btn--quiet btn--sm" type="submit" name="outcome" value="close" data-confirm="Send this reply and close the ticket?">Send and close</button>
       </div>
-      <p class="pticket-note">Replies show on the ISP ticket and go by email. SMS only with the add-on and a contact number.</p>
     </form>
 
     {% if canned %}
