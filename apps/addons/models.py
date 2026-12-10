@@ -112,14 +112,19 @@ class WalletTransaction(UUIDModel):
 
 
 class SMSProviderConfig(UUIDModel):
-    """Per-tenant Africa's Talking credentials for own-provider mode.
+    """Per-tenant SMS provider credentials for own-provider mode.
 
     The key is encrypted at rest and only ever rendered as a fixed mask.
+    Field meaning by provider: username is the account username / Partner ID /
+    user ID, api_key the provider key, sender_id the approved sender name.
     """
 
     PROVIDERS = [
         ("africastalking", "Africa's Talking"),
-        ("webhook", "Generic webhook"),
+        ("textsms", "TextSMS"),
+        ("mobitech", "Mobitech"),
+        ("zetatel", "Zettatel"),
+        ("webhook", "Custom webhook"),
     ]
 
     isp = models.OneToOneField(

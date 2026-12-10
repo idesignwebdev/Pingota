@@ -124,8 +124,12 @@
         <label for="provider">Provider</label>
         <select id="provider" name="provider">
           <option value="africastalking" {% if provider.provider == "africastalking" %}selected{% endif %}>Africa's Talking</option>
+          <option value="textsms" {% if provider.provider == "textsms" %}selected{% endif %}>TextSMS</option>
+          <option value="mobitech" {% if provider.provider == "mobitech" %}selected{% endif %}>Mobitech</option>
+          <option value="zetatel" {% if provider.provider == "zetatel" %}selected{% endif %}>Zettatel</option>
           <option value="webhook" {% if provider.provider == "webhook" %}selected{% endif %}>Custom webhook</option>
         </select>
+        <p class="help" style="margin-top:6px">TextSMS uses your Partner ID as the username below. Mobitech needs only the API key and sender ID. Zettatel uses your user ID.</p>
       </div>
       <div>
         <label for="sender">Sender ID</label>
@@ -134,7 +138,7 @@
     </div>
     <div class="grid-2" style="gap:16px">
       <div>
-        <label for="provider_username">Africa's Talking username</label>
+        <label for="provider_username">Username / Partner ID / User ID</label>
         <input id="provider_username" name="username" type="text" value="{{ provider.username }}" autocomplete="off">
       </div>
       <div>

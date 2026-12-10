@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -226,6 +227,156 @@ class OwnProviderTests(SMSBase):
         self.assertEqual(row.sender_id, "ALPHA")
 
 
+class _FakeResponse:
+    def __init__(self, body, status_code=200):
+        self._body = body
+        self.status_code = status_code
+        self.content = b"{}" if body is not None else b""
+
+    def json(self):
+        return self._body
+
+
+class _FakeClient:
+    response = None
+    calls = []
+
+    def __init__(self, timeout=None):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def post(self, url, **kwargs):
+        type(self).calls.append(("POST", url, kwargs))
+        return type(self).response
+
+    def get(self, url, **kwargs):
+        type(self).calls.append(("GET", url, kwargs))
+        return type(self).response
+
+
+class OwnProviderAdapterTests(SMSBase):
+    def _config(self, provider, username="partner-1", sender_id="ALPHA", with_key=True):
+        config = SMSProviderConfig.objects.create(
+            isp=self.isp, provider=provider, username=username, sender_id=sender_id, enabled=True
+        )
+        if with_key:
+            config.set_api_key("test-key")
+            config.save()
+        return config
+
+    def _send(self, provider_obj, body, status_code=200):
+        _FakeClient.response = _FakeResponse(body, status_code)
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            return provider_obj.send("254712345678", "Hello there", sender_id="ALPHA")
+
+    def test_textsms_success_and_payload(self):
+        from apps.addons.providers import TextSMSProvider
+
+        result = self._send(
+            TextSMSProvider(self._config("textsms")),
+            {"responses": [{"respose-code": 200, "response-description": "Success", "messageid": 8290842}]},
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.message_id, "8290842")
+        self.assertEqual(result.provider, "textsms")
+        _method, url, kwargs = _FakeClient.calls[0]
+        self.assertIn("sms.textsms.co.ke", url)
+        self.assertEqual(kwargs["json"]["partnerID"], "partner-1")
+        self.assertEqual(kwargs["json"]["apikey"], "test-key")
+        self.assertEqual(kwargs["json"]["shortcode"], "ALPHA")
+        self.assertEqual(kwargs["json"]["mobile"], "254712345678")
+
+    def test_textsms_error_code_is_failure(self):
+        from apps.addons.providers import TextSMSProvider
+
+        result = self._send(
+            TextSMSProvider(self._config("textsms")),
+            {"responses": [{"respose-code": 1006, "response-description": "Invalid credentials"}]},
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("Invalid credentials", result.error)
+
+    def test_mobitech_success_and_header(self):
+        from apps.addons.providers import MobitechProvider
+
+        result = self._send(
+            MobitechProvider(self._config("mobitech", username="")),
+            [{"status_code": "1000", "status_desc": "Success", "message_id": 70055777}],
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.message_id, "70055777")
+        self.assertEqual(result.provider, "mobitech")
+        _method, url, kwargs = _FakeClient.calls[0]
+        self.assertIn("api.mobitechtechnologies.com", url)
+        self.assertEqual(kwargs["headers"]["h_api_key"], "test-key")
+        self.assertEqual(kwargs["json"]["service_id"], 0)
+        self.assertEqual(kwargs["json"]["sender_name"], "ALPHA")
+
+    def test_mobitech_error_code_is_failure(self):
+        from apps.addons.providers import MobitechProvider
+
+        result = self._send(
+            MobitechProvider(self._config("mobitech", username="")),
+            [{"status_code": "1004", "status_desc": "Low bulk credits"}],
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("Low bulk credits", result.error)
+
+    def test_zetatel_success_and_payload(self):
+        from apps.addons.providers import ZetatelProvider
+
+        result = self._send(
+            ZetatelProvider(self._config("zetatel", username="myuser")),
+            {"status": "success", "transactionId": "999888", "statusCode": "200", "reason": "success"},
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.message_id, "999888")
+        self.assertEqual(result.provider, "zetatel")
+        _method, url, kwargs = _FakeClient.calls[0]
+        self.assertIn("portal.zettatel.com", url)
+        self.assertEqual(kwargs["data"]["userid"], "myuser")
+        self.assertEqual(kwargs["data"]["sendMethod"], "quick")
+        self.assertEqual(kwargs["data"]["senderid"], "ALPHA")
+        self.assertEqual(kwargs["headers"]["apikey"], "test-key")
+
+    def test_zetatel_missing_key_is_failure(self):
+        from apps.addons.providers import ZetatelProvider
+
+        result = ZetatelProvider(self._config("zetatel", with_key=False)).send("254712345678", "Hi")
+        self.assertFalse(result.ok)
+        self.assertIn("missing", result.error)
+
+    def test_provider_for_dispatches_each_configured_provider(self):
+        from apps.addons.providers import (
+            AfricaTalkingProvider,
+            MobitechProvider,
+            TextSMSProvider,
+            WebhookSMSProvider,
+            ZetatelProvider,
+            provider_for,
+        )
+
+        self.tenant_addon.mode = "own_provider"
+        self.tenant_addon.save(update_fields=["mode"])
+        for value, cls in [
+            ("africastalking", AfricaTalkingProvider),
+            ("textsms", TextSMSProvider),
+            ("mobitech", MobitechProvider),
+            ("zetatel", ZetatelProvider),
+            ("webhook", WebhookSMSProvider),
+        ]:
+            with self.subTest(provider=value):
+                SMSProviderConfig.objects.filter(isp=self.isp).delete()
+                self._config(value)
+                self.assertIsInstance(provider_for(self.isp, self.tenant_addon), cls)
+
+
 class TopupTests(SMSBase):
     def test_callback_settlement_is_idempotent(self):
         topup = SMSTopup.objects.create(
@@ -348,7 +499,10 @@ class PlatformSMSAdminTests(SMSBase):
             username="platform2", email="platform2@example.com", password="Password123!"
         )
         self.client.force_login(admin_user)
-        resp = self.client.post(reverse("platform:sms_price"), {"price": "1.25", "active": "on"})
+        resp = self.client.post(
+            reverse("platform:sms_price"),
+            {"price": "1.25", "active": "on", "reason": "Supplier price rose"},
+        )
         self.assertEqual(resp.status_code, 302)
         self.addon.refresh_from_db()
         self.assertEqual(self.addon.price, Decimal("1.25"))

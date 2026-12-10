@@ -137,7 +137,7 @@ def sms_provider_save(request):
     isp = current_isp(request)
     config, _ = SMSProviderConfig.objects.get_or_create(isp=isp)
     config.provider = (request.POST.get("provider") or "africastalking").strip()
-    if config.provider not in {"africastalking", "webhook"}:
+    if config.provider not in {value for value, _label in SMSProviderConfig.PROVIDERS}:
         config.provider = "africastalking"
     config.username = (request.POST.get("username") or "").strip()[:120]
     config.sender_id = (request.POST.get("sender_id") or "").strip()[:32]

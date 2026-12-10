@@ -1,9 +1,10 @@
 """SMS provider abstraction.
 
 Two modes share one interface: the platform gateway (billed against the
-tenant's prepaid wallet) and a tenant's own Africa's Talking account (never
-billed by Pingota). The interface is deliberately small so another provider can
-be added without touching the send path.
+tenant's prepaid wallet) and a tenant's own provider account (never billed
+by Pingota): Africa's Talking, TextSMS, Mobitech, Zettatel, or a custom
+webhook. The interface is deliberately small so another provider can be
+added without touching the send path.
 """
 from __future__ import annotations
 
@@ -148,6 +149,188 @@ class AfricaTalkingProvider(SMSProvider):
         return "unknown"
 
 
+class TextSMSProvider(SMSProvider):
+    """TextSMS: partnerID + apikey in the JSON body, shortcode is the sender."""
+
+    name = "textsms"
+
+    def __init__(self, config):
+        self.config = config
+
+    def send(self, to: str, text: str, sender_id: str = "") -> ProviderSendResult:
+        if not self.config or not self.config.username or not self.config.get_api_key():
+            return ProviderSendResult(
+                ok=False, error="TextSMS Partner ID or API key is missing.", provider=self.name
+            )
+        payload = {
+            "apikey": self.config.get_api_key(),
+            "partnerID": self.config.username,
+            "message": text,
+            "mobile": to,
+        }
+        sender = sender_id or self.config.sender_id
+        if sender:
+            payload["shortcode"] = sender
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(
+                    "https://sms.textsms.co.ke/api/services/sendsms/",
+                    json=payload,
+                    headers={"Accept": "application/json"},
+                )
+            body = resp.json() if resp.content else {}
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("TextSMS send failed: %s", exc)
+            return ProviderSendResult(ok=False, error="The SMS provider could not be reached.", provider=self.name)
+        if resp.status_code >= 400:
+            return ProviderSendResult(
+                ok=False, error=f"The SMS provider returned HTTP {resp.status_code}.", provider=self.name
+            )
+        rows = (body or {}).get("responses") or []
+        first = rows[0] if rows else {}
+        # Their docs spell the key "respose-code"; accept the corrected one too.
+        code = str(first.get("respose-code", first.get("response-code", "")))
+        if code != "200":
+            return ProviderSendResult(
+                ok=False,
+                error=str(first.get("response-description") or "TextSMS rejected the message.")[:300],
+                provider=self.name,
+            )
+        return ProviderSendResult(
+            ok=True,
+            message="SMS accepted by TextSMS.",
+            message_id=str(first.get("messageid") or ""),
+            provider=self.name,
+        )
+
+
+class MobitechProvider(SMSProvider):
+    """Mobitech bulk SMS: h_api_key header, service_id 0 for bulk messaging."""
+
+    name = "mobitech"
+
+    def __init__(self, config):
+        self.config = config
+
+    def _headers(self) -> dict:
+        return {
+            "h_api_key": self.config.get_api_key() if self.config else "",
+            "Accept": "application/json",
+        }
+
+    def send(self, to: str, text: str, sender_id: str = "") -> ProviderSendResult:
+        if not self.config or not self.config.get_api_key():
+            return ProviderSendResult(ok=False, error="Mobitech API key is missing.", provider=self.name)
+        payload = {
+            "mobile": to,
+            "response_type": "json",
+            "sender_name": sender_id or self.config.sender_id,
+            "service_id": 0,
+            "message": text,
+        }
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(
+                    "https://api.mobitechtechnologies.com/sms/sendsms",
+                    json=payload,
+                    headers=self._headers(),
+                )
+            body = resp.json() if resp.content else {}
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("Mobitech send failed: %s", exc)
+            return ProviderSendResult(ok=False, error="The SMS provider could not be reached.", provider=self.name)
+        if resp.status_code >= 400:
+            return ProviderSendResult(
+                ok=False, error=f"The SMS provider returned HTTP {resp.status_code}.", provider=self.name
+            )
+        rows = body if isinstance(body, list) else [body] if isinstance(body, dict) else []
+        first = rows[0] if rows else {}
+        if str(first.get("status_code") or "") != "1000":
+            return ProviderSendResult(
+                ok=False,
+                error=str(first.get("status_desc") or "Mobitech rejected the message.")[:300],
+                provider=self.name,
+            )
+        return ProviderSendResult(
+            ok=True,
+            message="SMS accepted by Mobitech.",
+            message_id=str(first.get("message_id") or ""),
+            provider=self.name,
+        )
+
+    def balance(self) -> str:
+        if not self.config or not self.config.get_api_key():
+            return "Not configured"
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                resp = client.get(
+                    "https://api.mobitechtechnologies.com/sms/units", headers=self._headers()
+                )
+            data = resp.json() if resp.content else {}
+            return str((data or {}).get("credit_balance") or "Not reported")
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("Mobitech balance check failed: %s", exc)
+            return "Balance unavailable"
+
+
+class ZetatelProvider(SMSProvider):
+    """Zettatel: form POST with user ID; the key goes as form field and header."""
+
+    name = "zetatel"
+
+    def __init__(self, config):
+        self.config = config
+
+    def send(self, to: str, text: str, sender_id: str = "") -> ProviderSendResult:
+        if not self.config or not self.config.username or not self.config.get_api_key():
+            return ProviderSendResult(
+                ok=False, error="Zettatel user ID or API key is missing.", provider=self.name
+            )
+        key = self.config.get_api_key()
+        payload = {
+            "userid": self.config.username,
+            "apikey": key,
+            "sendMethod": "quick",
+            "mobile": to,
+            "msg": text,
+            "senderid": sender_id or self.config.sender_id or "ZETTATEL",
+            "msgType": "text",
+            "duplicatecheck": "true",
+            "output": "json",
+        }
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(
+                    "https://portal.zettatel.com/SMSApi/send",
+                    data=payload,
+                    headers={"apikey": key, "Accept": "application/json"},
+                )
+            body = resp.json() if resp.content else {}
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("Zettatel send failed: %s", exc)
+            return ProviderSendResult(ok=False, error="The SMS provider could not be reached.", provider=self.name)
+        if resp.status_code >= 400:
+            return ProviderSendResult(
+                ok=False, error=f"The SMS provider returned HTTP {resp.status_code}.", provider=self.name
+            )
+        payload_body = body if isinstance(body, dict) else {}
+        nested = payload_body.get("response") if isinstance(payload_body.get("response"), dict) else {}
+        status = str(payload_body.get("status") or nested.get("status") or "").lower()
+        code = str(payload_body.get("statusCode") or nested.get("code") or "")
+        if status not in {"success", "ok"} and code != "200":
+            reason = payload_body.get("reason") or nested.get("msg") or "Zettatel rejected the message."
+            return ProviderSendResult(ok=False, error=str(reason)[:300], provider=self.name)
+        message_id = (
+            payload_body.get("transactionId")
+            or payload_body.get("message_id")
+            or payload_body.get("id")
+            or ""
+        )
+        return ProviderSendResult(
+            ok=True, message="SMS accepted by Zettatel.", message_id=str(message_id), provider=self.name
+        )
+
+
 class WebhookSMSProvider(SMSProvider):
     """A minimal adapter for an ISP that terminates SMS through its own hook."""
 
@@ -177,6 +360,15 @@ class WebhookSMSProvider(SMSProvider):
             return ProviderSendResult(ok=False, error="The SMS webhook could not be reached.", provider=self.name)
 
 
+OWN_PROVIDER_CLASSES = {
+    "africastalking": AfricaTalkingProvider,
+    "textsms": TextSMSProvider,
+    "mobitech": MobitechProvider,
+    "zetatel": ZetatelProvider,
+    "webhook": WebhookSMSProvider,
+}
+
+
 def provider_for(tenant, addon=None, wallet=None) -> SMSProvider:
     """Pick the provider from the tenant's stored mode, never from request text."""
     from apps.addons.models import SMSProviderConfig
@@ -184,8 +376,6 @@ def provider_for(tenant, addon=None, wallet=None) -> SMSProvider:
     if addon is not None and addon.mode == "own_provider":
         config = SMSProviderConfig.objects.filter(isp=tenant).first()
         if config and config.enabled:
-            if config.provider == "webhook":
-                return WebhookSMSProvider(config)
-            return AfricaTalkingProvider(config)
+            return OWN_PROVIDER_CLASSES.get(config.provider, AfricaTalkingProvider)(config)
         return AfricaTalkingProvider(None)
     return PlatformSMSProvider(tenant, wallet=wallet)
