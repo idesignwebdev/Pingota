@@ -105,6 +105,7 @@
         event.preventDefault();
         return;
       }
+      if (form.hasAttribute("data-ajax")) return; // the page handler owns its feedback
       if (clicked.disabled && clicked.dataset.cooldownLocked === "true") {
         event.preventDefault();
         announce("Please wait for the countdown before trying again.");

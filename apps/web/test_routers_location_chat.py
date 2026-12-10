@@ -95,6 +95,56 @@ class RouterManagementTests(TestCase):
             self.assertEqual(act.attempts, 2)
             self.assertIn("Kicked 3", act.result_message)
 
+    def test_reboot_connection_drop_counts_as_success(self):
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def command(self, cmd, **attrs):
+                raise mikrotik.RouterUnreachable("Connection closed by router")
+
+        with patch(
+            "apps.network.mikrotik.RouterConnection",
+            lambda router, timeout=6.0: FakeConnection(),
+        ):
+            act = dispatch_router_action(self.isp, self.router_a, self.owner, "reboot", background=False)
+        self.assertEqual(act.status, "success")
+        self.assertIn("accepted", act.result_message)
+
+    def test_command_socket_timeout_becomes_unreachable(self):
+        client = mikrotik.RouterOSClient("10.0.0.1", "pingota", "secret")
+
+        class StubSocket:
+            def sendall(self, data):
+                pass
+
+            def recv(self, n):
+                raise TimeoutError("timed out")
+
+        client._sock = StubSocket()
+        with self.assertRaises(mikrotik.RouterUnreachable):
+            client.command("/system/identity/print")
+
+    def test_router_action_xhr_returns_state_url(self):
+        self.client.force_login(self.tech)
+        with patch("apps.network.router_actions.dispatch_router_action") as mock_disp:
+            mock_disp.return_value = RouterAction.objects.create(
+                isp=self.isp, router=self.router_a, actor=self.tech, action="kick_all", status="pending"
+            )
+            resp = self.client.post(
+                reverse("panel:router_action", args=[self.router_a.id]),
+                {"action": "kick_all"},
+                HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertIn("/actions/", data["state_url"])
+        self.assertTrue(data["state_url"].endswith("/state/"))
+
     def test_config_push_creates_backup_and_rollback_restores(self):
         with patch("apps.network.mikrotik.export_config_snapshot", return_value={"servers": "1.1.1.1"}), \
              patch("apps.network.mikrotik.apply_safe_config_template", return_value=mikrotik.RouterResult(ok=True, message="OK")):

@@ -214,22 +214,29 @@ class RouterOSClient:
     def command(self, cmd: str, **attrs) -> list[dict]:
         if self._sock is None:
             self.connect()
-        self._write_sentence(self._sentence(cmd, attrs))
+        try:
+            self._write_sentence(self._sentence(cmd, attrs))
 
-        rows: list[dict] = []
-        while True:
-            words = self._read_sentence()
-            if not words:
-                return rows
-            tag = words[0]
-            if tag == "!re":
-                rows.append(self._parse(words))
-            elif tag == "!done":
-                return rows
-            elif tag == "!trap":
-                raise RouterError(self._parse(words).get("message", "unknown trap"))
-            elif tag == "!fatal":
-                raise RouterError(" ".join(words)[:160])
+            rows: list[dict] = []
+            while True:
+                words = self._read_sentence()
+                if not words:
+                    return rows
+                tag = words[0]
+                if tag == "!re":
+                    rows.append(self._parse(words))
+                elif tag == "!done":
+                    return rows
+                elif tag == "!trap":
+                    raise RouterError(self._parse(words).get("message", "unknown trap"))
+                elif tag == "!fatal":
+                    raise RouterError(" ".join(words)[:160])
+        except RouterUnreachable:
+            raise
+        except (OSError, socket.timeout) as exc:
+            # A stall mid-command is a timeout from the caller's point of view,
+            # so the retry-on-timeout path in the action runner can engage.
+            raise RouterUnreachable(f"{self.host} connection lost ({exc})") from exc
 
 
 class RouterConnection:
@@ -714,7 +721,12 @@ def kick_all_users(router) -> RouterResult:
 def reboot_router(router) -> RouterResult:
     """Issue a RouterOS system reboot."""
     with RouterConnection(router) as api:
-        api.command("/system/reboot")
+        try:
+            api.command("/system/reboot")
+        except (RouterUnreachable, OSError):
+            # RouterOS drops the API session as it goes down; a closed or
+            # reset connection right after issuing reboot is the expected reply.
+            pass
     return RouterResult(ok=True, message="Reboot command accepted by router")
 
 
@@ -728,7 +740,7 @@ def refetch_portal_login(router) -> RouterResult:
     url = f"{base}/portal/{router.isp.slug}/hotspot/login.html"
     mode = "https" if url.startswith("https://") else "http"
 
-    with RouterConnection(router) as api:
+    with RouterConnection(router, timeout=20.0) as api:
         profiles = api.command("/ip/hotspot/profile/print")
         html_dir = "hotspot"
         for p in profiles:
@@ -746,7 +758,7 @@ def refetch_portal_login(router) -> RouterResult:
 
 def update_routeros(router) -> RouterResult:
     """Check for RouterOS updates and install if a newer version is available."""
-    with RouterConnection(router) as api:
+    with RouterConnection(router, timeout=30.0) as api:
         api.command("/system/package/update/check-for-updates")
         rows = api.command("/system/package/update/print")
         info = rows[0] if rows else {}
@@ -758,7 +770,11 @@ def update_routeros(router) -> RouterResult:
                 ok=True,
                 message=f"Already up to date (RouterOS {installed or router.routeros_version or 'current'})",
             )
-        api.command("/system/package/update/install")
+        try:
+            api.command("/system/package/update/install")
+        except (RouterUnreachable, OSError):
+            # The session drops as the router reboots to apply the update.
+            pass
     return RouterResult(
         ok=True,
         message=f"Installing RouterOS {latest} (from {installed}); router rebooting.",

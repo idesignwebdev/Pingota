@@ -125,34 +125,35 @@
   <div class="card">
     <h3>Router actions</h3>
     <p class="small">Actions run in the background and retry once on timeout. Every action is recorded in the audit log.</p>
-    <div id="action-status" class="alert alert--warn" style="display:none; margin:12px 0"></div>
+    <div id="action-status" class="alert alert--warn" style="display:none; margin:12px 0"
+         data-state-template="{% url 'panel:router_action_state' router.id '00000000-0000-0000-0000-000000000000' %}"></div>
 
     <div class="row" style="gap:8px; flex-wrap:wrap; margin-top:12px">
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action" data-ajax
             data-confirm="Enable hotspot server on {{ router.name }}?">
         {% csrf_token %}
         <input type="hidden" name="action" value="enable_hotspot">
         <button class="btn btn--secondary btn--sm" type="submit">Enable hotspot</button>
       </form>
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action" data-ajax
             data-confirm="Disable hotspot server on {{ router.name }}? Active captive portal logins will stop.">
         {% csrf_token %}
         <input type="hidden" name="action" value="disable_hotspot">
         <button class="btn btn--secondary btn--sm" type="submit">Disable hotspot</button>
       </form>
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action" data-ajax
             data-confirm="Kick all active hotspot users on {{ router.name }}?">
         {% csrf_token %}
         <input type="hidden" name="action" value="kick_all">
         <button class="btn btn--danger btn--sm" type="submit">Kick all users</button>
       </form>
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action" data-ajax
             data-confirm="Reboot {{ router.name }}? Customers will be disconnected for 1-2 minutes.">
         {% csrf_token %}
         <input type="hidden" name="action" value="reboot">
         <button class="btn btn--danger btn--sm" type="submit">Reboot router</button>
       </form>
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action" data-ajax
             data-confirm="Re-fetch portal login.html onto {{ router.name }}?">
         {% csrf_token %}
         <input type="hidden" name="action" value="refetch_login">
@@ -164,7 +165,7 @@
           <span>Refetch login</span>
         </button>
       </form>
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action" data-ajax
             data-confirm="Check for RouterOS updates on {{ router.name }} and install if available? The router will reboot if an update is installed.">
         {% csrf_token %}
         <input type="hidden" name="action" value="firmware_update">
@@ -182,14 +183,14 @@
     <hr style="margin:16px 0; border:0; border-top:1px solid var(--line)">
     {% if router.is_suspended %}
       <p class="small"><strong>Suspended:</strong> {{ router.maintenance_notice|default:"Logins are currently blocked on this router's portal." }}</p>
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action" data-ajax
             data-confirm="Unsuspend {{ router.name }} and restore portal logins?">
         {% csrf_token %}
         <input type="hidden" name="action" value="unsuspend">
         <button class="btn btn--primary btn--sm" type="submit">Unsuspend router</button>
       </form>
     {% else %}
-      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action stack-8"
+      <form method="post" action="{% url 'panel:router_action' router.id %}" class="js-router-action stack-8" data-ajax
             data-confirm="Suspend {{ router.name }}? This blocks logins and shows a maintenance notice on its portal.">
         {% csrf_token %}
         <input type="hidden" name="action" value="suspend">
@@ -441,31 +442,71 @@
     }
 
     var box = document.getElementById('action-status');
-    function pollAction(url) {
+    function showBox(kind, message) {
       if (!box) return;
       box.style.display = 'block';
-      box.className = 'alert alert--warn';
-      box.textContent = 'Running action on router...';
-      var tries = 0;
+      box.className = 'alert alert--' + kind;
+      box.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+      box.textContent = message;
+    }
+    function setBusy(submitter, busy) {
+      document.querySelectorAll('.js-router-action button[type="submit"]').forEach(function (btn) {
+        if (busy) {
+          if (btn === submitter) {
+            if (!btn.dataset.originalHtml) btn.dataset.originalHtml = btn.innerHTML;
+            btn.textContent = 'Working...';
+            btn.setAttribute('aria-busy', 'true');
+          }
+          btn.disabled = true;
+        } else {
+          btn.disabled = false;
+          btn.removeAttribute('aria-busy');
+          if (btn.dataset.originalHtml) {
+            btn.innerHTML = btn.dataset.originalHtml;
+            delete btn.dataset.originalHtml;
+          }
+        }
+      });
+    }
+    function pollAction(url, submitter) {
+      if (!box) return;
+      showBox('warn', 'Running action on router...');
+      var started = Date.now();
+      var misses = 0;
       function step() {
-        tries += 1;
         fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
-          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            if (!r.ok) throw new Error('state ' + r.status);
+            return r.json();
+          })
           .then(function (data) {
+            misses = 0;
             if (data.status === 'success') {
-              box.className = 'alert alert--ok';
-              box.textContent = data.result_message || 'Action succeeded.';
+              showBox('ok', data.result_message || 'Action succeeded.');
+              setBusy(submitter, false);
+              window.setTimeout(function () { window.location.reload(); }, 2500);
               return;
             }
             if (data.status === 'failed') {
-              box.className = 'alert alert--err';
-              box.textContent = data.result_message || 'Action failed.';
+              showBox('err', data.result_message || 'Action failed.');
+              setBusy(submitter, false);
               return;
             }
-            if (tries < 30) window.setTimeout(step, 1500);
+            if (Date.now() - started > 240000) {
+              showBox('warn', 'Still running on the router. Reload this page in a moment to see the result.');
+              setBusy(submitter, false);
+              return;
+            }
+            window.setTimeout(step, 2000);
           })
           .catch(function () {
-            if (tries < 10) window.setTimeout(step, 2000);
+            misses += 1;
+            if (misses >= 5) {
+              showBox('err', 'Could not check the action status. Reload this page to see the result.');
+              setBusy(submitter, false);
+            } else {
+              window.setTimeout(step, 2000);
+            }
           });
       }
       step();
@@ -475,17 +516,43 @@
       form.addEventListener('submit', function (e) {
         if (form.dataset.confirm && form.dataset.confirmed !== 'true') return;
         e.preventDefault();
+        var submitter = e.submitter || form.querySelector('button[type="submit"]');
+        setBusy(submitter, true);
+        showBox('warn', 'Sending action to router...');
         fetch(form.action, {
           method: 'POST',
           body: new FormData(form),
           headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
         })
-          .then(function (r) { return r.json(); })
-          .then(function (data) {
-            if (data && data.state_url) pollAction(data.state_url);
+          .then(function (r) {
+            return r.json().then(
+              function (data) { return { ok: r.ok, status: r.status, data: data }; },
+              function () { return { ok: r.ok, status: r.status, data: {} }; }
+            );
+          })
+          .then(function (res) {
+            var data = res.data || {};
+            if (!res.ok || !data.state_url) {
+              showBox('err', data.error || ('Action could not be started (error ' + res.status + '). Try again.'));
+              setBusy(submitter, false);
+              return;
+            }
+            pollAction(data.state_url, submitter);
+          })
+          .catch(function () {
+            showBox('err', 'Could not reach Pingota to start the action. Check your connection and try again.');
+            setBusy(submitter, false);
           });
       });
     });
+
+    // Config push/rollback redirect back with ?action=<id>; pick the job up.
+    (function () {
+      var id = new URLSearchParams(window.location.search).get('action');
+      var template = box && box.getAttribute('data-state-template');
+      if (!id || !template) return;
+      pollAction(template.replace('00000000-0000-0000-0000-000000000000', id), null);
+    })();
   })();
 </script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
