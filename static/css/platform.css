@@ -75,7 +75,24 @@
 
 .platform-grid-3 { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 
-.platform-thread { max-height: 480px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-card); padding: 16px; background: var(--cream); }
+.platform-thread { max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; background: var(--cream); display: flex; flex-direction: column; gap: 8px; }
+
+.pticket-main { padding: 16px; }
+
+.pmsg { max-width: 78%; padding: 8px 11px; border-radius: 12px; font-size: 0.8125rem; line-height: 1.45; }
+.pmsg--tenant { align-self: flex-start; background: var(--white); border: 1px solid var(--line); color: var(--navy); border-bottom-left-radius: 4px; }
+.pmsg--platform { align-self: flex-end; background: #14213D; color: #FBF6EC; border-bottom-right-radius: 4px; }
+.pmsg--internal { align-self: flex-end; background: #FBEFE2; border: 1px solid #B85C1E; color: var(--navy); border-bottom-right-radius: 4px; }
+.pmsg--system { align-self: center; max-width: 90%; background: #E5DCC8; color: var(--navy); font-size: 0.75rem; text-align: center; }
+.pmsg__head { display: flex; justify-content: space-between; gap: 12px; font-size: 0.6875rem; opacity: 0.75; margin-bottom: 3px; }
+.pmsg__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pmsg__attach { display: inline-block; margin-top: 4px; font-size: 0.75rem; text-decoration: underline; }
+
+.pticket-composer { margin-top: 12px; }
+.pticket-composer textarea { font-size: 0.8125rem; padding: 9px 11px; }
+.pticket-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.pticket-actions__spacer { flex: 1; }
+.pticket-note { font-size: 0.72rem; color: var(--ink-muted); margin-top: 6px; }
 
 .platform-pagination { display: flex; gap: 12px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 

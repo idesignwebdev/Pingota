@@ -15,50 +15,46 @@
 </div>
 
 <div class="platform-grid-3">
-  <section class="card">
+  <section class="card pticket-main">
     <div class="platform-thread">
       {% for message in thread %}
-        <article style="margin-bottom:16px">
-          <div class="row-between" style="gap:8px">
-            <strong class="small">
-              {% if message.author_type == "tenant" %}{{ message.author.username|default:"ISP" }}{% elif message.author_type == "platform" %}Pingota{% else %}System{% endif %}
-              {% if message.is_internal %}<span class="badge badge--warn">Internal note</span>{% endif %}
-            </strong>
-            <span class="small muted">{{ message.created_at|date:"d M H:i" }}</span>
+        <article class="pmsg {% if message.is_internal %}pmsg--internal{% elif message.author_type == 'platform' %}pmsg--platform{% elif message.author_type == 'system' %}pmsg--system{% else %}pmsg--tenant{% endif %}">
+          <div class="pmsg__head">
+            <strong>{% if message.author_type == "tenant" %}{{ message.author.username|default:"ISP" }}{% elif message.author_type == "platform" %}Pingota{% else %}System{% endif %}{% if message.is_internal %} · Internal note{% endif %}</strong>
+            <span>{{ message.created_at|date:"d M H:i" }}</span>
           </div>
-          <div class="small" style="white-space:pre-wrap; margin-top:4px">{{ message.body }}</div>
-          {% if message.attachment %}<a class="small" href="{% url 'platform:support_attachment' message.id %}">{{ message.attachment_name|default:"Screenshot" }}</a>{% endif %}
+          <div class="pmsg__body">{{ message.body }}</div>
+          {% if message.attachment %}<a class="pmsg__attach" href="{% url 'platform:support_attachment' message.id %}">{{ message.attachment_name|default:"Screenshot" }}</a>{% endif %}
         </article>
       {% empty %}
         <p class="small muted">No messages yet.</p>
       {% endfor %}
     </div>
 
-    <form method="post" action="{% url 'platform:support_reply' selected.id %}" class="stack-8" style="margin-top:16px" id="reply-form" data-busy="Sending reply">
+    <form method="post" action="{% url 'platform:support_reply' selected.id %}" class="stack-8 pticket-composer" id="reply-form" data-busy="Sending reply">
       {% csrf_token %}
-      <label for="platform-reply">Reply</label>
-      <textarea id="platform-reply" name="body" rows="4" maxlength="5000" required placeholder="Answer the ISP. Ctrl+Enter sends."></textarea>
-      <div class="row" style="gap:12px; flex-wrap:wrap; align-items:center">
-        <label class="check" style="margin:0"><input type="checkbox" name="internal" id="internal-note"> Internal note (hidden from the ISP)</label>
-      </div>
-      <div class="row" style="gap:8px; flex-wrap:wrap">
+      <label for="platform-reply" class="small">Reply</label>
+      <textarea id="platform-reply" name="body" rows="3" maxlength="5000" required placeholder="Answer the ISP. Ctrl+Enter sends."></textarea>
+      <div class="pticket-actions">
+        <label class="check" style="margin:0"><input type="checkbox" name="internal" id="internal-note"> Internal note</label>
+        <span class="pticket-actions__spacer"></span>
         <button class="btn btn--primary btn--sm" type="submit" name="outcome" value="send" data-confirm="Send this reply to the ISP?">Send</button>
         <button class="btn btn--secondary btn--sm" type="submit" name="outcome" value="pending">Send and set pending</button>
         <button class="btn btn--quiet btn--sm" type="submit" name="outcome" value="close" data-confirm="Send this reply and close the ticket?">Send and close</button>
       </div>
-      <p class="help">The ISP sees the reply in their panel and gets an email. SMS is only sent when they have the SMS add-on and left a contact number.</p>
+      <p class="pticket-note">Replies show on the ISP ticket and go by email. SMS only with the add-on and a contact number.</p>
     </form>
 
     {% if canned %}
-      <div class="row" style="gap:6px; flex-wrap:wrap; margin-top:12px">
+      <div class="row" style="gap:6px; flex-wrap:wrap; margin-top:10px">
         {% for reply in canned %}
           <button type="button" class="btn btn--quiet btn--sm js-canned" data-body="{{ reply.body }}">{{ reply.title }}</button>
         {% endfor %}
       </div>
     {% endif %}
 
-    <hr style="border:0; border-top:1px solid var(--line); margin:20px 0">
-    <h3 style="margin-bottom:8px">Timeline</h3>
+    <hr style="border:0; border-top:1px solid var(--line); margin:14px 0">
+    <h3 style="font-size:0.95rem; margin-bottom:6px">Timeline</h3>
     <div class="stack-8 small">
       {% for at, label, actor in timeline %}
         <div class="row-between"><span>{{ label }}{% if actor %} · {{ actor }}{% endif %}</span><span class="muted">{{ at|date:"d M H:i" }}</span></div>
