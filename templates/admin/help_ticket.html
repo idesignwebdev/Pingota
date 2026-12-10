@@ -1,107 +1,173 @@
 {% extends "admin/base_panel.html" %}
+{% load static %}
 {% block title %}{{ ticket.subject }} - Pingota{% endblock %}
 {% block panel %}
-<div class="page-head">
-  <div>
-    <a class="small" href="{% url 'panel:help_center' %}">Back to help</a>
-    <h1 style="margin-top:8px">{{ ticket.subject }}</h1>
-    <p class="muted">
-      {{ ticket.get_category_display }} ·
-      {% if ticket.status == "open" %}Open{% elif ticket.status == "pending" %}Waiting on you{% else %}Closed{% endif %}
-      · opened {{ ticket.created_at|date:"d M Y H:i" }}
-    </p>
-  </div>
-  <div class="row" style="gap:8px; flex-wrap:wrap">
-    {% if assistant_available %}
-      <a class="btn btn--secondary btn--sm" href="/admin/help/assistant/?ticket={{ ticket.id }}">Ask quick help</a>
-    {% endif %}
-    {% if ticket.status != "closed" %}
-      <form method="post" action="{% url 'panel:help_ticket_close' ticket.id %}" data-confirm="Close this ticket? You can still reply to reopen it.">
-        {% csrf_token %}
-        <button class="btn btn--quiet btn--sm" type="submit">Close ticket</button>
-      </form>
-    {% endif %}
-  </div>
-</div>
+<div class="tchat-page" data-ticket-chat-root>
+  <nav class="tchat-breadcrumb" aria-label="Breadcrumb">
+    <a href="{% url 'panel:help_center' %}">&larr; Help</a>
+  </nav>
 
-<div style="display:grid; grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr); gap:24px; align-items:start">
-  <section class="card">
-    <div class="thread">
-      {% for message in thread %}
-        <article class="thread__msg thread__msg--{{ message.author_type }}{% if message.is_internal %} thread__msg--internal{% endif %}">
-          <div class="thread__meta">
-            <strong>{% if message.author_type == "tenant" %}{{ message.author.username|default:"You" }}{% elif message.author_type == "platform" %}Pingota support{% else %}Pingota{% endif %}</strong>
-            <span class="small muted">{{ message.created_at|date:"d M H:i" }}</span>
-          </div>
-          <div class="thread__body">{{ message.body|linebreaksbr }}</div>
-          {% if message.attachment %}
-            <a class="small" href="{% url 'panel:help_attachment' message.id %}">{{ message.attachment_name|default:"Screenshot" }}</a>
-          {% endif %}
-        </article>
-      {% empty %}
-        <p class="small muted">No messages yet.</p>
-      {% endfor %}
-    </div>
-
-    <form method="post" enctype="multipart/form-data" action="{% url 'panel:help_ticket_reply' ticket.id %}" class="stack-8" style="margin-top:20px" data-busy="Sending reply">
-      {% csrf_token %}
-      <label for="reply">Reply</label>
-      <textarea id="reply" name="body" rows="4" maxlength="5000" required placeholder="Add details or answer the question."></textarea>
-      <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center">
-        <input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" style="max-width:280px">
-        <button class="btn btn--primary btn--sm" type="submit">Send reply</button>
+  <header class="tchat-head">
+    <div class="tchat-head__main">
+      <h1>{{ ticket.subject }}</h1>
+      <div class="tchat-head__meta">
+        <span class="badge">{{ ticket.get_category_display }}</span>
+        <span class="badge {% if ticket.status == 'closed' %}badge--off{% elif ticket.status == 'pending' %}badge--info{% else %}badge--ok{% endif %}" data-status-pill>{{ ticket.status|title }}</span>
+        <span class="muted">Opened {{ ticket.created_at|date:"d M Y, H:i" }}</span>
       </div>
-      <p class="help">Screenshots can be up to 2 MB.</p>
-    </form>
-  </section>
-
-  <aside class="stack-16">
-    <div class="card">
-      <h3 style="margin-bottom:8px">What Pingota can see</h3>
-      <dl class="kv">
-        <dt>Plan</dt><dd>{{ context.plan }}</dd>
-        <dt>Routers</dt><dd>{{ context.routers|length }}</dd>
-        <dt>Last payment</dt><dd>{% if context.last_payment %}{{ context.last_payment.currency }} {{ context.last_payment.amount }} · {{ context.last_payment.status }}{% else %}None yet{% endif %}</dd>
-      </dl>
-      <p class="help">Keys, passwords, and customer phone numbers are never attached to a ticket.</p>
     </div>
-
-    <div class="card">
-      <h3 style="margin-bottom:8px">Phone access</h3>
-      <p class="small">
-        {% if ticket.share_phone %}
-          Customer phone numbers are visible to the platform team for this ticket.
-        {% else %}
-          Customer phone numbers stay hidden, including in a support view of your panel.
-        {% endif %}
-      </p>
-      {% if request.membership.role == "owner" %}
-        <form method="post" action="{% url 'panel:help_ticket_phone_access' ticket.id %}" class="stack-8">
+    <div class="tchat-head__actions">
+      {% if assistant_available %}
+        <a class="btn btn--secondary btn--sm" href="/admin/help/assistant/?ticket={{ ticket.id }}">Ask quick help</a>
+      {% endif %}
+      {% if ticket.status != "closed" %}
+        <form method="post" action="{% url 'panel:help_ticket_close' ticket.id %}" data-confirm="Close this ticket? You can reopen it later.">
           {% csrf_token %}
-          <button class="btn btn--quiet btn--sm" type="submit">
-            {% if ticket.share_phone %}Hide phone numbers{% else %}Allow phone access{% endif %}
-          </button>
+          <button class="btn btn--quiet btn--sm" type="submit">Close ticket</button>
+        </form>
+      {% else %}
+        <form method="post" action="{% url 'panel:help_ticket_reopen' ticket.id %}">
+          {% csrf_token %}
+          <button class="btn btn--secondary btn--sm" type="submit">Reopen ticket</button>
         </form>
       {% endif %}
     </div>
+  </header>
 
-    <div class="card">
-      <h3 style="margin-bottom:8px">Context sent</h3>
-      <div class="stack-8">
-        {% for router in context.routers %}
-          <div class="row-between small"><span>{{ router.name }}</span><span class="muted">{{ router.status }}</span></div>
-        {% empty %}
-          <p class="small muted">No routers on this network yet.</p>
-        {% endfor %}
+  <div class="tchat-layout">
+    <details class="tchat-context" data-ticket-details open>
+      <summary>Details</summary>
+      <div class="tchat-context__body">
+        <section class="tchat-context__card" aria-label="Ticket details">
+          <h2 class="tchat-context__title">Ticket details</h2>
+          <dl class="kv">
+            <dt>Plan</dt><dd>{{ context.plan }}</dd>
+            <dt>Routers</dt><dd>{{ context.routers|length }}</dd>
+            <dt>Last payment</dt><dd>{% if context.last_payment %}{{ context.last_payment.currency }} {{ context.last_payment.amount }} · {{ context.last_payment.status }}{% else %}None yet{% endif %}</dd>
+          </dl>
+          {% if context.routers %}
+            <div class="stack-8 small" style="margin-top:12px">
+              {% for router in context.routers %}
+                <div class="row-between"><span>{{ router.name }}</span><span class="muted">{{ router.status }}</span></div>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% if context.recent_errors %}
+            <h3 class="tchat-context__sub">Recent errors</h3>
+            {% for error in context.recent_errors %}
+              <p class="small muted" style="margin-bottom:6px">{{ error.detail }}</p>
+            {% endfor %}
+          {% endif %}
+          <p class="help" style="margin-top:12px">Keys, passwords, and customer phone numbers are never attached to a ticket.</p>
+
+          <hr class="tchat-sep">
+          <h3 class="tchat-context__sub" style="margin-top:0">Phone access</h3>
+          {% if request.membership.role == "owner" %}
+            <form method="post" action="{% url 'panel:help_ticket_phone_access' ticket.id %}" class="stack-8" data-phone-form>
+              {% csrf_token %}
+              <label class="tchat-switch">
+                <input type="checkbox" data-phone-toggle {% if ticket.share_phone %}checked{% endif %}>
+                <span class="tchat-switch__track" aria-hidden="true"></span>
+                <span>{% if ticket.share_phone %}Phone numbers visible{% else %}Phone numbers hidden{% endif %}</span>
+              </label>
+              <noscript><button class="btn btn--quiet btn--sm" type="submit">{% if ticket.share_phone %}Hide phone numbers{% else %}Allow phone access{% endif %}</button></noscript>
+            </form>
+          {% endif %}
+          <p class="help">
+            {% if ticket.share_phone %}
+              Customer phone numbers are visible to Pingota support for this ticket.
+            {% else %}
+              Customer phone numbers stay hidden from Pingota support.
+            {% endif %}
+          </p>
+        </section>
       </div>
-      {% if context.recent_errors %}
-        <hr style="border:0; border-top:1px solid var(--line); margin:12px 0">
-        <h4 style="margin:0 0 6px">Recent errors</h4>
-        {% for error in context.recent_errors %}
-          <p class="small muted" style="margin-bottom:6px">{{ error.detail }}</p>
-        {% endfor %}
+    </details>
+
+    <section class="tchat-main" aria-label="Conversation with Pingota support">
+      <div class="tchat-thread-head">
+        <div class="tchat-thread-head__who">
+          <strong>Pingota support</strong>
+          <span class="tchat-presence" data-presence data-online="{{ other_presence.other_online|yesno:'true,false' }}" data-last-seen="{{ other_presence.other_last_seen_at|default:'' }}">
+            <span class="tchat-presence__dot" aria-hidden="true"></span>
+            <span data-presence-text>{% if other_presence.other_online %}Online{% elif other_presence.other_last_seen_at %}Not here right now{% else %}Support is usually online {{ support_hours_label }}{% endif %}</span>
+          </span>
+        </div>
+        <label class="tchat-alerts"><input type="checkbox" data-alerts-toggle> Sound for new replies</label>
+      </div>
+
+      <div class="tchat-reconnect" data-reconnect hidden role="status">
+        <span>Reconnecting…</span>
+        <button class="btn btn--quiet btn--sm" type="button" data-reconnect-retry>Retry now</button>
+      </div>
+
+      <div class="tchat-scroll-wrap">
+        <div class="tchat-skeleton" data-skeleton hidden aria-hidden="true">
+          <div class="tchat-skeleton__bar tchat-skeleton__bar--short"></div>
+          <div class="tchat-skeleton__bar"></div>
+          <div class="tchat-skeleton__bar tchat-skeleton__bar--mine"></div>
+          <div class="tchat-skeleton__bar tchat-skeleton__bar--short"></div>
+        </div>
+        <div class="tchat-scroll" data-thread role="log" aria-live="polite" aria-label="Conversation">
+          {% include "partials/ticket_messages.html" with thread_items=thread_items empty_text="Describe what's happening. Include router name and time if you can." %}
+          <div class="tchat-typing" data-typing hidden>
+            <span class="tchat-avatar" aria-hidden="true">PS</span>
+            <span class="tchat-typing__bubble" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="tchat-typing__text" data-typing-text>Pingota support is typing…</span>
+          </div>
+        </div>
+        <button class="tchat-new-pill" type="button" data-new-pill hidden>New messages &darr;</button>
+      </div>
+
+      {% if ticket.status == "closed" %}
+        <div class="tchat-closed" data-closed-notice>
+          <p><strong>This ticket is closed.</strong> Reopen it to reply.</p>
+          <form method="post" action="{% url 'panel:help_ticket_reopen' ticket.id %}">
+            {% csrf_token %}
+            <button class="btn btn--secondary btn--sm" type="submit">Reopen ticket</button>
+          </form>
+        </div>
       {% endif %}
-    </div>
-  </aside>
+
+      <form method="post" enctype="multipart/form-data" action="{% url 'panel:help_ticket_reply' ticket.id %}" class="tchat-composer" data-ticket-chat data-ajax data-busy="Sending reply">
+        {% csrf_token %}
+        <label class="sr-only" for="reply">Reply to Pingota support</label>
+        <div class="tchat-composer__box">
+          <textarea id="reply" name="body" rows="1" maxlength="5000" placeholder="Write a reply…" {% if ticket.status == "closed" %}disabled{% endif %} aria-describedby="reply-hint" data-composer></textarea>
+          <div class="tchat-composer__actions">
+            <label class="btn btn--quiet btn--sm tchat-attach-label" for="screenshot"{% if ticket.status == "closed" %} aria-disabled="true"{% endif %}>
+              Attach
+              <input id="screenshot" name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" data-attach-input {% if ticket.status == "closed" %}disabled{% endif %}>
+            </label>
+            <span class="small muted" data-attach-name></span>
+            <span class="tchat-counter small muted" data-counter hidden></span>
+            <span class="tchat-composer__spacer"></span>
+            <button class="btn btn--primary btn--sm" type="submit" data-send {% if ticket.status == "closed" %}disabled{% endif %}>Send</button>
+          </div>
+        </div>
+        <p class="help" id="reply-hint">Enter to send · Shift+Enter for a new line · Screenshots up to 2 MB.</p>
+      </form>
+    </section>
+  </div>
+
+  <script type="application/json" id="ticket-chat-config">
+    {
+      "role": "tenant",
+      "ticket_id": "{{ ticket.pk|escapejs }}",
+      "status": "{{ ticket.status|escapejs }}",
+      "poll_url": "{% url 'panel:help_ticket_poll' ticket.pk %}",
+      "typing_url": "{% url 'panel:help_ticket_typing' ticket.pk %}",
+      "last_message_id": "{{ last_message_id|escapejs }}",
+      "other_name": "Pingota support",
+      "other_online": {{ other_presence.other_online|yesno:"true,false" }},
+      "other_last_seen_at": "{{ other_presence.other_last_seen_at|default:''|escapejs }}",
+      "support_hours_label": "{{ support_hours_label|escapejs }}",
+      "attachment_url_template": "/admin/help/attachment/__ID__/",
+      "reopen_url": "{% url 'panel:help_ticket_reopen' ticket.pk %}"
+    }
+  </script>
 </div>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/ticket_chat.js' %}" defer></script>
 {% endblock %}

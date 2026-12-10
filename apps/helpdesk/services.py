@@ -5,10 +5,14 @@ import logging
 import uuid
 from pathlib import Path
 
+from datetime import timedelta
+
 from django.conf import settings
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import Membership
 from apps.addons.services import send_sms, tenant_has_addon
@@ -148,6 +152,8 @@ def add_tenant_reply(ticket: Ticket, user, body: str, upload=None) -> TicketMess
     body = (body or "").strip()
     if not body:
         raise ValueError("Write a reply before sending.")
+    if ticket.status == "closed":
+        raise ValueError("This ticket is closed. Reopen it to reply.")
     attachment, attachment_name = save_attachment(upload, ticket.isp)
     message = TicketMessage.objects.create(
         ticket=ticket,
@@ -168,6 +174,8 @@ def add_platform_reply(ticket: Ticket, user, body: str, *, internal: bool = Fals
     body = (body or "").strip()
     if not body:
         raise ValueError("Write a reply before sending.")
+    if ticket.status == "closed" and not internal:
+        raise ValueError("This ticket is closed. Reopen it to reply.")
     message = TicketMessage.objects.create(
         ticket=ticket,
         author=user,
@@ -250,3 +258,280 @@ def canned_replies():
     from apps.helpdesk.models import CannedReply
 
     return CannedReply.objects.all()
+
+
+# ---------------------------------------------------------------------------
+# Live ticket chat: typing, presence, and tiny polls.
+#
+# Typing and presence live only in the cache (never the database). Both store
+# an ISO timestamp as the value so their age can be checked directly; the
+# cache TTL is the backstop that drops stale keys.
+# ---------------------------------------------------------------------------
+
+TYPING_TTL_SECONDS = 4
+PRESENCE_TTL_SECONDS = 60
+VIEW_MARK_MIN_INTERVAL = timedelta(seconds=15)
+SUPPORT_HOURS_LABEL = getattr(settings, "SUPPORT_HOURS_LABEL", "8am to 8pm EAT")
+STATUS_LABELS = {"open": "Open", "pending": "Pending", "closed": "Closed"}
+
+
+def _role_key(prefix: str, ticket_id, role: str) -> str:
+    return f"{prefix}:{ticket_id}:{role}"
+
+
+def typing_cache_key(ticket_id, role: str) -> str:
+    return _role_key("ticket-typing", ticket_id, role)
+
+
+def presence_cache_key(ticket_id, role: str) -> str:
+    return _role_key("ticket-presence", ticket_id, role)
+
+
+def _cache_timestamp(key: str, max_age_seconds: int):
+    """Return the cached timestamp if it is still fresh, else ``None``."""
+    try:
+        raw = cache.get(key)
+    except Exception:  # noqa: BLE001 - a cache miss must never break a page
+        return None
+    if not raw:
+        return None
+    at = parse_datetime(str(raw)) if isinstance(raw, str) else raw
+    if at is None:
+        return None
+    if timezone.is_naive(at):
+        at = timezone.make_aware(at, timezone.get_current_timezone())
+    if timezone.now() - at > timedelta(seconds=max_age_seconds):
+        return None
+    return at
+
+
+def set_typing(ticket: Ticket, role: str) -> None:
+    try:
+        cache.set(typing_cache_key(ticket.pk, role), timezone.now().isoformat(), TYPING_TTL_SECONDS)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def is_typing(ticket_id, role: str) -> bool:
+    return _cache_timestamp(typing_cache_key(ticket_id, role), TYPING_TTL_SECONDS) is not None
+
+
+def heartbeat(ticket: Ticket, role: str) -> None:
+    try:
+        cache.set(
+            presence_cache_key(ticket.pk, role), timezone.now().isoformat(), PRESENCE_TTL_SECONDS
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def other_role(role: str) -> str:
+    return "platform" if role == "tenant" else "tenant"
+
+
+def _viewed_at(ticket: Ticket, role: str):
+    return ticket.last_viewed_by_tenant_at if role == "tenant" else ticket.last_viewed_by_platform_at
+
+
+def other_presence(ticket: Ticket, viewer_role: str) -> dict:
+    """Presence of the other party on this ticket page.
+
+    Online comes from the presence cache; when that expires we fall back to
+    the other side's last viewed time (kept fresh while they poll) so a
+    "last seen" label still works. No IPs or personal data are involved.
+    """
+    role = other_role(viewer_role)
+    cached = _cache_timestamp(presence_cache_key(ticket.pk, role), PRESENCE_TTL_SECONDS)
+    viewed = _viewed_at(ticket, role)
+    last_seen = cached or viewed
+    return {
+        "other_role": role,
+        "other_online": cached is not None,
+        "other_last_seen_at": last_seen.isoformat() if last_seen else None,
+    }
+
+
+def author_display(message: TicketMessage, ticket: Ticket, viewer_role: str) -> tuple[str, str]:
+    """Display name and initials for a message, from the viewer's side."""
+    if message.author_type == "platform":
+        name = "Pingota support"
+    elif message.author_type == "tenant":
+        if viewer_role == "platform":
+            name = ticket.isp.name if ticket.isp_id else "ISP"
+        else:
+            name = message.author.username if message.author_id else "You"
+    else:
+        name = "Pingota"
+    words = [w for w in name.replace(".", " ").replace("_", " ").split() if w]
+    initials = "".join(word[0] for word in words[:2]).upper() or "P"
+    return name, initials
+
+
+def _is_mine(message: TicketMessage, viewer_role: str) -> bool:
+    if viewer_role == "tenant":
+        return message.author_type == "tenant"
+    return message.author_type == "platform"
+
+
+def serialize_message(message: TicketMessage, ticket: Ticket, viewer_role: str) -> dict:
+    """Plain-text payload for one message. ``body`` is raw text: the client
+    must insert it as text (never HTML) and may linkify URLs itself."""
+    name, initials = author_display(message, ticket, viewer_role)
+    viewed_by_other = _viewed_at(ticket, other_role(viewer_role))
+    seen = bool(
+        _is_mine(message, viewer_role)
+        and not message.is_internal
+        and viewed_by_other
+        and message.created_at
+        and viewed_by_other >= message.created_at
+    )
+    return {
+        "id": str(message.pk),
+        "author_type": message.author_type,
+        "author_id": str(message.author_id) if message.author_id else "",
+        "author_name": name,
+        "initials": initials,
+        "body": message.body,
+        "created_at": message.created_at.isoformat() if message.created_at else None,
+        "is_internal": bool(message.is_internal),
+        "mine": _is_mine(message, viewer_role),
+        "seen": seen,
+        "seen_at": viewed_by_other.isoformat() if seen and viewed_by_other else None,
+        "attachment_name": message.attachment_name or "",
+        "attachment_url_name": (
+            "panel:help_attachment" if viewer_role == "tenant" else "platform:support_attachment"
+        )
+        if message.attachment
+        else "",
+        "attachment_message_id": str(message.pk) if message.attachment else "",
+    }
+
+
+def _day_label(day, today) -> str:
+    if day == today:
+        return "Today"
+    if day == today - timedelta(days=1):
+        return "Yesterday"
+    return day.strftime("%d %b")
+
+
+def build_thread_items(ticket: Ticket, messages, viewer_role: str) -> list[dict]:
+    """Rows for the server-rendered thread: day separators, centred system
+    lines, and chat messages with grouping (head only on the first of a
+    run from the same sender on the same day)."""
+    items: list[dict] = []
+    today = timezone.localtime(timezone.now()).date()
+    prev_day = None
+    prev_group = None
+    for message in messages:
+        created = timezone.localtime(message.created_at) if message.created_at else timezone.now()
+        day = created.date()
+        if day != prev_day:
+            items.append(
+                {"kind": "day", "day": day.isoformat(), "label": _day_label(day, today), "message": message}
+            )
+            prev_group = None
+            prev_day = day
+        if message.author_type == "system":
+            items.append({"kind": "system", "message": message})
+            prev_group = None
+            continue
+        group = (message.author_type, bool(message.is_internal), message.author_id)
+        name, initials = author_display(message, ticket, viewer_role)
+        payload = serialize_message(message, ticket, viewer_role)
+        items.append(
+            {
+                "kind": "message",
+                "message": message,
+                "mine": payload["mine"],
+                "author_name": name,
+                "initials": initials,
+                "show_head": group != prev_group,
+                "seen": payload["seen"],
+                "seen_at": payload["seen_at"],
+                "seen_at_dt": _viewed_at(ticket, other_role(viewer_role)) if payload["seen"] else None,
+                "attachment_url_name": payload["attachment_url_name"],
+            }
+        )
+        prev_group = group
+    return items
+
+
+def visible_messages(ticket: Ticket, viewer_role: str):
+    qs = ticket.messages.select_related("author").order_by("created_at")
+    if viewer_role == "tenant":
+        qs = qs.filter(is_internal=False)
+    return qs
+
+
+def _after_queryset(qs, ticket: Ticket, after_raw: str):
+    """Filter to messages after ``after`` (a message id, or an ISO datetime
+    for compatibility with older clients)."""
+    after_raw = (after_raw or "").strip()
+    if not after_raw:
+        return qs
+    anchor = qs.filter(pk=after_raw).first() if _looks_like_uuid(after_raw) else None
+    if anchor is not None and anchor.created_at:
+        return qs.filter(created_at__gt=anchor.created_at)
+    parsed = parse_datetime(after_raw)
+    if parsed is not None:
+        if timezone.is_naive(parsed):
+            parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+        return qs.filter(created_at__gt=parsed)
+    return qs.none()
+
+
+def _looks_like_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def mark_viewed_throttled(ticket: Ticket, role: str) -> None:
+    """Record that this side has the ticket open, at most once per interval,
+    so polling "seen" state stays current without a write every 3 seconds."""
+    viewed = _viewed_at(ticket, role)
+    if viewed is None or timezone.now() - viewed > VIEW_MARK_MIN_INTERVAL:
+        mark_viewed(ticket, role)
+        field = "last_viewed_by_tenant_at" if role == "tenant" else "last_viewed_by_platform_at"
+        setattr(ticket, field, timezone.now())
+
+
+def global_unread_count(ticket: Ticket, viewer_role: str) -> int:
+    """Badge total for the viewer's side (same scope as the page context)."""
+    if viewer_role == "tenant":
+        tickets = (
+            Ticket.objects.filter(isp=ticket.isp)
+            .exclude(status="closed")
+            .only("id", "last_viewed_by_tenant_at")[:40]
+        )
+        return sum(t.tenant_unread for t in tickets)
+    tickets = Ticket.objects.filter(status__in=["open", "pending"]).only(
+        "id", "last_viewed_by_platform_at"
+    )[:200]
+    return sum(t.platform_unread for t in tickets)
+
+
+def poll_ticket(ticket: Ticket, viewer_role: str, after_raw: str = "") -> dict:
+    """Tiny poll payload: only new messages, the other side's typing and
+    presence, ticket status, and the viewer's unread badge total."""
+    heartbeat(ticket, viewer_role)
+    mark_viewed_throttled(ticket, viewer_role)
+    qs = _after_queryset(visible_messages(ticket, viewer_role), ticket, after_raw)
+    messages = list(qs[:50])
+    role = other_role(viewer_role)
+    presence = other_presence(ticket, viewer_role)
+    viewed_by_other = _viewed_at(ticket, role)
+    return {
+        "ok": True,
+        "status": ticket.status,
+        "status_label": STATUS_LABELS.get(ticket.status, ticket.status),
+        "messages": [serialize_message(m, ticket, viewer_role) for m in messages],
+        "typing": is_typing(ticket.pk, role),
+        **presence,
+        "other_viewed_at": viewed_by_other.isoformat() if viewed_by_other else None,
+        "unread_count": global_unread_count(ticket, viewer_role),
+        "support_hours_label": SUPPORT_HOURS_LABEL,
+    }

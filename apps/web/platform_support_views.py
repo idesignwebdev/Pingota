@@ -9,7 +9,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.files.storage import default_storage
 from django.db.models import Q
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -17,11 +17,20 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.helpdesk.middleware import SUPPORT_VIEW_SESSION_KEY
 from apps.helpdesk.models import CannedReply, SupportSession, Ticket, TicketMessage
 from apps.helpdesk.services import (
+    STATUS_LABELS,
+    SUPPORT_HOURS_LABEL,
     add_platform_reply,
     attachment_is_safe,
+    build_thread_items,
     build_ticket_context,
     canned_replies,
+    heartbeat,
     mark_viewed,
+    other_presence,
+    poll_ticket,
+    serialize_message,
+    set_typing,
+    visible_messages,
 )
 from apps.tenants.models import AuditLog, Isp
 from apps.web.platform_views import (
@@ -36,6 +45,13 @@ from core.security import enforce_request_limit
 
 log = logging.getLogger(__name__)
 User = get_user_model()
+
+
+def _is_ajax(request) -> bool:
+    return (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in request.headers.get("Accept", "")
+    )
 
 
 def platform_members():
@@ -95,15 +111,25 @@ def ticket_timeline(ticket):
 
 
 def _ticket_context_base(request, selected):
-    thread = []
+    thread_items = []
+    last_message_id = ""
+    presence = {"other_online": False, "other_last_seen_at": None, "other_role": "tenant"}
     context = {}
     if selected is not None:
         mark_viewed(selected, "platform")
-        thread = list(selected.messages.select_related("author").order_by("created_at"))
+        heartbeat(selected, "platform")
+        messages_qs = visible_messages(selected, "platform")
+        thread_items = build_thread_items(selected, messages_qs, "platform")
+        last = messages_qs.last()
+        last_message_id = str(last.pk) if last else ""
+        presence = other_presence(selected, "platform")
         context = rich_isp_context(selected.isp)
     return {
         "selected": selected,
-        "thread": thread,
+        "thread_items": thread_items,
+        "last_message_id": last_message_id,
+        "other_presence": presence,
+        "support_hours_label": SUPPORT_HOURS_LABEL,
         "context": context,
         "canned": canned_replies(),
         "members": platform_members(),
@@ -229,28 +255,41 @@ def support_ticket(request, ticket_id):
 @platform_required
 @require_POST
 def support_reply(request, ticket_id):
-    blocked = enforce_request_limit(request, "platform_support_reply", limit=40, window=60, json=False)
+    ajax = _is_ajax(request)
+    blocked = enforce_request_limit(
+        request, "platform_support_reply", limit=40, window=60, json=ajax,
+        identifier=f"{request.user.pk}:{ticket_id}",
+    )
     if blocked:
         return blocked
     ticket = get_object_or_404(Ticket, pk=ticket_id)
     outcome = (request.POST.get("outcome") or "send").strip().lower()
     if outcome not in {"send", "pending", "close"}:
         outcome = "send"
-    internal = request.POST.get("internal") == "on"
+    internal = (
+        request.POST.get("composer_mode") == "internal"
+        or request.POST.get("internal") in {"on", "true", "1", "internal"}
+    )
     previous_status = ticket.status
+    created = []
     try:
-        add_platform_reply(ticket, request.user, request.POST.get("body"), internal=internal)
+        reply = add_platform_reply(ticket, request.user, request.POST.get("body"), internal=internal)
     except ValueError as exc:
+        if ajax:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
         messages.error(request, str(exc))
         return redirect("platform:support_ticket", ticket_id=ticket.id)
+    created.append(reply)
     ticket.refresh_from_db()
     if not internal:
         if outcome == "close":
             ticket.status = "closed"
             ticket.closed_at = timezone.now()
             ticket.save(update_fields=["status", "closed_at", "updated_at"])
-            TicketMessage.objects.create(
-                ticket=ticket, author=request.user, author_type="system", body="Ticket closed by Pingota."
+            created.append(
+                TicketMessage.objects.create(
+                    ticket=ticket, author=request.user, author_type="system", body="Ticket closed by Pingota."
+                )
             )
         elif outcome == "send" and previous_status == "open":
             # Plain "Send" answers without moving the ticket to Waiting-on-ISP.
@@ -264,6 +303,19 @@ def support_reply(request, ticket_id):
         target=str(ticket.id)[:120],
         detail=f"{ticket.subject[:200]}; outcome={outcome if not internal else 'internal'}",
     )
+    if ajax:
+        ticket.refresh_from_db()
+        return JsonResponse(
+            {
+                "ok": True,
+                "status": ticket.status,
+                "messages": [serialize_message(m, ticket, "platform") for m in created],
+                "message": serialize_message(created[0], ticket, "platform"),
+                "other_viewed_at": ticket.last_viewed_by_tenant_at.isoformat()
+                if ticket.last_viewed_by_tenant_at
+                else None,
+            }
+        )
     if internal:
         messages.success(request, "Internal note saved. The ISP cannot see it.")
     elif outcome == "close":
@@ -271,6 +323,35 @@ def support_reply(request, ticket_id):
     else:
         messages.success(request, "Reply sent to the ISP.")
     return redirect("platform:support_ticket", ticket_id=ticket.id)
+
+
+@platform_required
+@require_GET
+def support_poll(request, ticket_id):
+    blocked = enforce_request_limit(
+        request, "platform_support_poll", limit=90, window=60, json=True,
+        identifier=f"{request.user.pk}:{ticket_id}",
+    )
+    if blocked:
+        return blocked
+    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    payload = poll_ticket(ticket, "platform", request.GET.get("after", ""))
+    return JsonResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@platform_required
+@require_POST
+def support_typing(request, ticket_id):
+    blocked = enforce_request_limit(
+        request, "platform_support_typing", limit=40, window=60, json=True,
+        identifier=f"{request.user.pk}:{ticket_id}",
+    )
+    if blocked:
+        return blocked
+    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    if ticket.status != "closed":
+        set_typing(ticket, "platform")
+    return JsonResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
 
 @platform_required
@@ -289,6 +370,13 @@ def support_update(request, ticket_id):
         changed.append(f"priority={priority}")
     if changed:
         ticket.save(update_fields=["status", "priority", "closed_at", "updated_at"])
+        if any(entry.startswith("status=") for entry in changed):
+            TicketMessage.objects.create(
+                ticket=ticket,
+                author=request.user,
+                author_type="system",
+                body=f"Status changed to {STATUS_LABELS.get(ticket.status, ticket.status)}.",
+            )
         write_audit(
             request,
             "support.update",
@@ -315,6 +403,12 @@ def support_assign(request, ticket_id):
         assignee = get_object_or_404(platform_members(), pk=member_id)
     ticket.assigned_to = assignee
     ticket.save(update_fields=["assigned_to", "updated_at"])
+    TicketMessage.objects.create(
+        ticket=ticket,
+        author=request.user,
+        author_type="system",
+        body=f"Assigned to {assignee.username}." if assignee else "Ticket unassigned.",
+    )
     write_audit(
         request,
         "support.assign",
@@ -334,10 +428,26 @@ def support_close(request, ticket_id):
     ticket.closed_at = timezone.now()
     ticket.save(update_fields=["status", "closed_at", "updated_at"])
     TicketMessage.objects.create(
-        ticket=ticket, author=request.user, author_type="platform", body="Ticket closed by Pingota."
+        ticket=ticket, author=request.user, author_type="system", body="Ticket closed by Pingota."
     )
     write_audit(request, "support.close", isp=ticket.isp, target=str(ticket.id)[:120])
     messages.success(request, "Ticket closed.")
+    return redirect("platform:support_ticket", ticket_id=ticket.id)
+
+
+@platform_required
+@require_POST
+def support_reopen(request, ticket_id):
+    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    if ticket.status == "closed":
+        ticket.status = "open"
+        ticket.closed_at = None
+        ticket.save(update_fields=["status", "closed_at", "updated_at"])
+        TicketMessage.objects.create(
+            ticket=ticket, author=request.user, author_type="system", body="Ticket reopened by Pingota."
+        )
+        write_audit(request, "support.reopen", isp=ticket.isp, target=str(ticket.id)[:120])
+        messages.success(request, "Ticket reopened.")
     return redirect("platform:support_ticket", ticket_id=ticket.id)
 
 

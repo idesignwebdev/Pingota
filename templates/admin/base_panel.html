@@ -47,7 +47,7 @@
           <a href="/admin/network/" {% if active_nav == "network" %}aria-current="page"{% endif %}>Network</a>
           <a href="/admin/support/" {% if active_nav == "support" %}aria-current="page"{% endif %}>Customer chat</a>
           <a href="/admin/help/" {% if active_nav == "help" %}aria-current="page"{% endif %}>
-            Help{% if help_unread_count %} <span class="badge badge--warn">{{ help_unread_count }}</span>{% endif %}
+            Help{% if help_unread_count %} <span class="badge badge--warn" data-help-unread>{{ help_unread_count }}</span>{% endif %}
           </a>
           <a href="/admin/revenue/" {% if active_nav == "revenue" %}aria-current="page"{% endif %}>Revenue</a>
           <a href="/admin/announcements/" {% if active_nav == "announcements" %}aria-current="page"{% endif %}>Announcements{% if announcement_unread_count %} <span class="badge badge--warn">{{ announcement_unread_count }}</span>{% endif %}</a>
@@ -88,7 +88,7 @@
       <line x1="12" y1="17" x2="12.01" y2="17"></line>
     </svg>
     <span class="dock__label" aria-hidden="true">Help</span>
-    {% if help_unread_count %}<span class="dock__badge" aria-hidden="true">{{ help_unread_count }}</span>{% endif %}
+    {% if help_unread_count %}<span class="dock__badge" aria-hidden="true" data-help-unread>{{ help_unread_count }}</span>{% endif %}
   </a>
   <a class="dock__btn" href="{% url 'panel:assistant' %}" aria-label="Quick help assistant"
      {% if request.path == "/admin/help/assistant/" %}aria-current="page"{% endif %}>

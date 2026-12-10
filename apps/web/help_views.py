@@ -4,18 +4,26 @@ from __future__ import annotations
 import logging
 
 from django.contrib import messages
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.helpdesk.models import Ticket, TicketMessage
 from apps.helpdesk.services import (
+    SUPPORT_HOURS_LABEL,
     add_tenant_reply,
     attachment_is_safe,
+    build_thread_items,
     build_ticket_context,
     create_ticket,
+    heartbeat,
     mark_viewed,
+    other_presence,
+    poll_ticket,
+    serialize_message,
+    set_typing,
+    visible_messages,
 )
 from apps.tenants.models import AuditLog
 from apps.web.admin_views import current_isp, log_staff_action, owner_required, staff_required
@@ -23,6 +31,13 @@ from core.security import enforce_request_limit
 from django.core.files.storage import default_storage
 
 log = logging.getLogger(__name__)
+
+
+def _is_ajax(request) -> bool:
+    return (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in request.headers.get("Accept", "")
+    )
 
 
 def _assistant_available(isp):
@@ -103,7 +118,9 @@ def help_ticket(request, ticket_id):
     isp = current_isp(request)
     ticket = get_object_or_404(Ticket, pk=ticket_id, isp=isp)
     mark_viewed(ticket, "tenant")
-    messages_qs = ticket.messages.filter(is_internal=False).select_related("author")
+    heartbeat(ticket, "tenant")
+    messages_qs = visible_messages(ticket, "tenant")
+    last_message = messages_qs.last()
     return render(
         request,
         "admin/help_ticket.html",
@@ -111,7 +128,10 @@ def help_ticket(request, ticket_id):
             "active_nav": "help",
             "isp": isp,
             "ticket": ticket,
-            "thread": messages_qs,
+            "thread_items": build_thread_items(ticket, messages_qs, "tenant"),
+            "last_message_id": str(last_message.pk) if last_message else "",
+            "other_presence": other_presence(ticket, "tenant"),
+            "support_hours_label": SUPPORT_HOURS_LABEL,
             "context": build_ticket_context(isp),
             "assistant_available": _assistant_available(isp),
         },
@@ -121,18 +141,78 @@ def help_ticket(request, ticket_id):
 @staff_required
 @require_POST
 def help_ticket_reply(request, ticket_id):
-    blocked = enforce_request_limit(request, "help_reply", limit=20, window=60, json=False)
+    ajax = _is_ajax(request)
+    blocked = enforce_request_limit(
+        request, "help_reply", limit=20, window=60, json=ajax,
+        identifier=f"{request.user.pk}:{ticket_id}",
+    )
     if blocked:
         return blocked
     isp = current_isp(request)
     ticket = get_object_or_404(Ticket, pk=ticket_id, isp=isp)
     try:
-        add_tenant_reply(ticket, request.user, request.POST.get("body"), upload=request.FILES.get("screenshot"))
+        message = add_tenant_reply(
+            ticket, request.user, request.POST.get("body"), upload=request.FILES.get("screenshot")
+        )
     except ValueError as exc:
+        if ajax:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
         messages.error(request, str(exc))
         return redirect("panel:help_ticket", ticket_id=ticket.id)
+    if ajax:
+        ticket.refresh_from_db()
+        return JsonResponse(
+            {
+                "ok": True,
+                "status": ticket.status,
+                "messages": [serialize_message(message, ticket, "tenant")],
+                "message": serialize_message(message, ticket, "tenant"),
+                "other_viewed_at": ticket.last_viewed_by_platform_at.isoformat()
+                if ticket.last_viewed_by_platform_at
+                else None,
+            }
+        )
     messages.success(request, "Reply sent.")
     return redirect("panel:help_ticket", ticket_id=ticket.id)
+
+
+def _poll_ticket(request, ticket_id):
+    """Ticket scoped to the caller's ISP for JSON endpoints; 404 (never a
+    redirect) when the caller has no membership on that side."""
+    membership = getattr(request, "membership", None)
+    if membership is None and getattr(request.user, "is_authenticated", False):
+        membership = getattr(request.user, "membership", None)
+    role_rank = {"readonly": 0, "reseller": 1, "staff": 2, "technician": 2, "owner": 3}
+    if membership is None or role_rank.get(getattr(membership, "role", ""), -1) < 2:
+        raise Http404()
+    return get_object_or_404(Ticket, pk=ticket_id, isp=membership.isp)
+
+
+@require_GET
+def help_ticket_poll(request, ticket_id):
+    blocked = enforce_request_limit(
+        request, "help_poll", limit=90, window=60, json=True,
+        identifier=f"{request.user.pk}:{ticket_id}",
+    )
+    if blocked:
+        return blocked
+    ticket = _poll_ticket(request, ticket_id)
+    payload = poll_ticket(ticket, "tenant", request.GET.get("after", ""))
+    return JsonResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@require_POST
+def help_ticket_typing(request, ticket_id):
+    blocked = enforce_request_limit(
+        request, "help_typing", limit=40, window=60, json=True,
+        identifier=f"{request.user.pk}:{ticket_id}",
+    )
+    if blocked:
+        return blocked
+    ticket = _poll_ticket(request, ticket_id)
+    if ticket.status != "closed":
+        set_typing(ticket, "tenant")
+    return JsonResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
 
 @staff_required
@@ -148,6 +228,25 @@ def help_ticket_close(request, ticket_id):
         isp=isp, actor=request.user, action="support.ticket_closed", target=str(ticket.id)[:120]
     )
     messages.success(request, "Ticket closed.")
+    return redirect("panel:help_ticket", ticket_id=ticket.id)
+
+
+@staff_required
+@require_POST
+def help_ticket_reopen(request, ticket_id):
+    isp = current_isp(request)
+    ticket = get_object_or_404(Ticket, pk=ticket_id, isp=isp)
+    if ticket.status == "closed":
+        ticket.status = "open"
+        ticket.closed_at = None
+        ticket.save(update_fields=["status", "closed_at", "updated_at"])
+        TicketMessage.objects.create(
+            ticket=ticket, author=request.user, author_type="system", body="Ticket reopened."
+        )
+        AuditLog.objects.create(
+            isp=isp, actor=request.user, action="support.ticket_reopened", target=str(ticket.id)[:120]
+        )
+        messages.success(request, "Ticket reopened.")
     return redirect("panel:help_ticket", ticket_id=ticket.id)
 
 

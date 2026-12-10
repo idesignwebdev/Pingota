@@ -63,6 +63,16 @@ urlpatterns = [
         name="support_reply",
     ),
     path(
+        "support/<uuid:ticket_id>/poll/",
+        platform_support_views.support_poll,
+        name="support_poll",
+    ),
+    path(
+        "support/<uuid:ticket_id>/typing/",
+        platform_support_views.support_typing,
+        name="support_typing",
+    ),
+    path(
         "support/<uuid:ticket_id>/update/",
         platform_support_views.support_update,
         name="support_update",
@@ -76,6 +86,11 @@ urlpatterns = [
         "support/<uuid:ticket_id>/close/",
         platform_support_views.support_close,
         name="support_close",
+    ),
+    path(
+        "support/<uuid:ticket_id>/reopen/",
+        platform_support_views.support_reopen,
+        name="support_reopen",
     ),
     path(
         "support/<uuid:ticket_id>/phone-access/",

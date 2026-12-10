@@ -192,12 +192,16 @@ class InternalNotesTests(HelpdeskBase):
         self.assertEqual(self.ticket.status, "open")
         mail.assert_not_called()
 
-    def test_tenant_reply_reopens_closed_ticket(self):
+    def test_tenant_reply_is_blocked_when_closed_until_reopened(self):
         Ticket.objects.filter(pk=self.ticket.pk).update(status="closed")
         self.client.force_login(self.owner)
         self.client.post(
             reverse("panel:help_ticket_reply", args=[self.ticket.id]), {"body": "It happened again."}
         )
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, "closed")
+        self.assertFalse(self.ticket.messages.filter(body="It happened again.").exists())
+        self.client.post(reverse("panel:help_ticket_reopen", args=[self.ticket.id]))
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.status, "open")
 
@@ -367,3 +371,197 @@ class SupportViewTests(HelpdeskBase):
         session.refresh_from_db()
         self.assertIsNotNone(session.ended_at)
         self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="support.view_as_end").exists())
+
+
+class TicketLiveChatTests(HelpdeskBase):
+    """Polling, typing, presence, and delivery state for ticket pages."""
+
+    def _poll(self, view_name, ticket, user, after=""):
+        self.client.force_login(user)
+        return self.client.get(
+            reverse(view_name, args=[ticket.id]),
+            {"after": str(after)},
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+        )
+
+    def test_poll_returns_only_messages_after_given_id(self):
+        first = self.ticket.messages.order_by("created_at").first()
+        add_platform_reply(self.ticket, self.platform, "First platform reply")
+        add_platform_reply(self.ticket, self.platform, "Second platform reply")
+        response = self._poll("panel:help_ticket_poll", self.ticket, self.owner, after=first.id)
+        self.assertEqual(response.status_code, 200)
+        bodies = [m["body"] for m in response.json()["messages"]]
+        self.assertEqual(bodies, ["First platform reply", "Second platform reply"])
+
+    def test_poll_without_after_returns_full_visible_thread(self):
+        response = self._poll("panel:help_ticket_poll", self.ticket, self.owner)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("The router shows offline", response.json()["messages"][0]["body"])
+
+    def test_cross_tenant_poll_returns_404(self):
+        response = self._poll("panel:help_ticket_poll", self.other_ticket, self.owner)
+        self.assertEqual(response.status_code, 404)
+
+    def test_tenant_user_cannot_poll_platform_side(self):
+        response = self._poll("platform:support_poll", self.ticket, self.owner)
+        self.assertEqual(response.status_code, 404)
+
+    def test_platform_staff_cannot_poll_another_tenants_side(self):
+        response = self._poll("panel:help_ticket_poll", self.ticket, self.platform)
+        self.assertEqual(response.status_code, 404)
+
+    def test_internal_notes_never_returned_to_isp_poll(self):
+        add_platform_reply(self.ticket, self.platform, "Secret internal diagnosis", internal=True)
+        add_platform_reply(self.ticket, self.platform, "Visible reply")
+        first = self.ticket.messages.order_by("created_at").first()
+        response = self._poll("panel:help_ticket_poll", self.ticket, self.owner, after=first.id)
+        self.assertEqual(response.status_code, 200)
+        payload = response.getvalue().decode()
+        self.assertNotIn("Secret internal diagnosis", payload)
+        self.assertIn("Visible reply", payload)
+
+    def test_typing_flag_set_by_ping_and_expires(self):
+        from apps.helpdesk.services import (
+            TYPING_TTL_SECONDS,
+            is_typing,
+            set_typing,
+            typing_cache_key,
+        )
+
+        set_typing(self.ticket, "tenant")
+        self.assertTrue(is_typing(self.ticket.pk, "tenant"))
+        response = self._poll("platform:support_poll", self.ticket, self.platform)
+        self.assertTrue(response.json()["typing"])
+
+        stale = (timezone.now() - timedelta(seconds=TYPING_TTL_SECONDS + 1)).isoformat()
+        cache.set(typing_cache_key(self.ticket.pk, "tenant"), stale, 60)
+        self.assertFalse(is_typing(self.ticket.pk, "tenant"))
+        response = self._poll("platform:support_poll", self.ticket, self.platform)
+        self.assertFalse(response.json()["typing"])
+
+    def test_typing_endpoint_marks_typing_for_other_side(self):
+        from apps.helpdesk.services import is_typing
+
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("panel:help_ticket_typing", args=[self.ticket.id]),
+            {},
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(is_typing(self.ticket.pk, "tenant"))
+
+    def test_presence_heartbeat_and_expiry(self):
+        from apps.helpdesk.services import PRESENCE_TTL_SECONDS, presence_cache_key
+
+        response = self._poll("panel:help_ticket_poll", self.ticket, self.owner)
+        self.assertEqual(response.status_code, 200)
+        platform_view = self._poll("platform:support_poll", self.ticket, self.platform)
+        self.assertTrue(platform_view.json()["other_online"])
+
+        stale = (timezone.now() - timedelta(seconds=PRESENCE_TTL_SECONDS + 1)).isoformat()
+        cache.set(presence_cache_key(self.ticket.pk, "tenant"), stale, 60)
+        Ticket.objects.filter(pk=self.ticket.pk).update(last_viewed_by_tenant_at=None)
+        expired_view = self._poll("platform:support_poll", self.ticket, self.platform)
+        self.assertFalse(expired_view.json()["other_online"])
+
+    def test_closed_ticket_blocks_platform_reply_but_allows_internal_note(self):
+        Ticket.objects.filter(pk=self.ticket.pk).update(status="closed")
+        self.client.force_login(self.platform)
+        response = self.client.post(
+            reverse("platform:support_reply", args=[self.ticket.id]),
+            {"body": "Too late", "outcome": "send"},
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(self.ticket.messages.filter(body="Too late").exists())
+
+        response = self.client.post(
+            reverse("platform:support_reply", args=[self.ticket.id]),
+            {"body": "Post-close note", "composer_mode": "internal"},
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.ticket.messages.filter(body="Post-close note", is_internal=True).exists())
+
+    def test_closed_ticket_blocks_ajax_tenant_reply(self):
+        Ticket.objects.filter(pk=self.ticket.pk).update(status="closed")
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("panel:help_ticket_reply", args=[self.ticket.id]),
+            {"body": "Still broken"},
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json()["ok"])
+
+    def test_ajax_reply_returns_serialized_message(self):
+        from unittest.mock import patch
+
+        with patch("apps.helpdesk.services.send_raw"):
+            self.client.force_login(self.owner)
+            response = self.client.post(
+                reverse("panel:help_ticket_reply", args=[self.ticket.id]),
+                {"body": "Any update?"},
+                headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["messages"][0]["body"], "Any update?")
+        self.assertEqual(payload["messages"][0]["author_type"], "tenant")
+        self.assertFalse(payload["messages"][0]["seen"])
+
+    def test_seen_state_after_other_side_views_ticket(self):
+        from unittest.mock import patch
+
+        with patch("apps.helpdesk.services.send_raw"):
+            add_platform_reply(self.ticket, self.platform, "We are checking.")
+        self.ticket.refresh_from_db()
+        self.assertIsNone(self.ticket.last_viewed_by_tenant_at)
+        response = self._poll("panel:help_ticket_poll", self.ticket, self.owner, after="")
+        self.assertEqual(response.status_code, 200)
+        messages = response.json()["messages"]
+        self.assertTrue(messages[-1]["body"].startswith("We are checking"))
+        # The tenant just viewed the ticket, so the platform side's next
+        # poll reports the tenant's viewed time for its own messages.
+        platform_view = self._poll("platform:support_poll", self.ticket, self.platform, after="")
+        self.assertIsNotNone(platform_view.json()["other_viewed_at"])
+
+    def test_message_body_is_escaped_on_ticket_page(self):
+        TicketMessage.objects.create(
+            ticket=self.ticket,
+            author=self.owner,
+            author_type="tenant",
+            body="<script>alert(1)</script>",
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("panel:help_ticket", args=[self.ticket.id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "<script>alert(1)</script>")
+        self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
+
+    def test_poll_payload_body_is_plain_text(self):
+        first = self.ticket.messages.order_by("created_at").first()
+        TicketMessage.objects.create(
+            ticket=self.ticket,
+            author=self.platform,
+            author_type="platform",
+            body="<b>bold</b> https://example.com/a?x=1&y=2",
+        )
+        response = self._poll("panel:help_ticket_poll", self.ticket, self.owner, after=first.id)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["messages"][0]["body"], "<b>bold</b> https://example.com/a?x=1&y=2")
+
+    def test_ticket_pages_render_chat_shell(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("panel:help_ticket", args=[self.ticket.id]))
+        self.assertContains(response, "data-ticket-chat-root")
+        self.assertContains(response, "ticket_chat.js")
+        self.assertContains(response, "Pingota support")
+        self.assertNotContains(response, "Secret internal diagnosis")
+
+        self.client.force_login(self.platform)
+        response = self.client.get(reverse("platform:support_ticket", args=[self.ticket.id]))
+        self.assertContains(response, "Internal note")
+        self.assertContains(response, "Alpha Net")

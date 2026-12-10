@@ -342,6 +342,8 @@ SMS_DAILY_CAP_DEFAULT = int(env("SMS_DAILY_CAP_DEFAULT", "500"))
 SMS_LOW_BALANCE_THRESHOLD = env("SMS_LOW_BALANCE_THRESHOLD", "50.00")
 SMS_LIMITS_ENABLED = env_bool("SMS_LIMITS_ENABLED", True)
 SUPPORT_VIEW_MINUTES = int(env("SUPPORT_VIEW_MINUTES", "30"))
+# Shown on ticket pages when Pingota support is not currently present.
+SUPPORT_HOURS_LABEL = env("SUPPORT_HOURS_LABEL", "8am to 8pm EAT")
 
 # --- AI quick-help assistant ------------------------------------------------
 # The assistant can speak either protocol:

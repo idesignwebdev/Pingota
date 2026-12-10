@@ -68,7 +68,10 @@ urlpatterns = [
     path("admin/help/attachment/<uuid:message_id>/", help_views.help_attachment, name="help_attachment"),
     path("admin/help/<uuid:ticket_id>/", help_views.help_ticket, name="help_ticket"),
     path("admin/help/<uuid:ticket_id>/reply/", help_views.help_ticket_reply, name="help_ticket_reply"),
+    path("admin/help/<uuid:ticket_id>/poll/", help_views.help_ticket_poll, name="help_ticket_poll"),
+    path("admin/help/<uuid:ticket_id>/typing/", help_views.help_ticket_typing, name="help_ticket_typing"),
     path("admin/help/<uuid:ticket_id>/close/", help_views.help_ticket_close, name="help_ticket_close"),
+    path("admin/help/<uuid:ticket_id>/reopen/", help_views.help_ticket_reopen, name="help_ticket_reopen"),
     path(
         "admin/help/<uuid:ticket_id>/phone-access/",
         help_views.help_ticket_phone_access,

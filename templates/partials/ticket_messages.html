@@ -1,0 +1,44 @@
+{% if thread_items %}
+  {% for item in thread_items %}
+    {% if item.kind == "day" %}
+      <div class="tchat-day" data-day="{{ item.day }}"><span>{{ item.label }}</span></div>
+    {% elif item.kind == "system" %}
+      <div class="tchat-system" data-message-id="{{ item.message.pk }}" data-author-type="system" data-created-at="{{ item.message.created_at|date:'c' }}" data-day="{{ item.message.created_at|date:'Y-m-d' }}">
+        <span>{{ item.message.body }}</span>
+      </div>
+    {% else %}
+      <article class="tchat-row{% if item.mine %} tchat-row--mine{% else %} tchat-row--other{% endif %}{% if item.message.is_internal %} tchat-row--internal{% endif %}{% if not item.show_head %} tchat-row--grouped{% endif %}"
+               data-message-id="{{ item.message.pk }}" data-author-type="{{ item.message.author_type }}" data-author-id="{{ item.message.author_id|default:'' }}" data-author-name="{{ item.author_name }}" data-is-internal="{{ item.message.is_internal|yesno:'true,false' }}" data-created-at="{{ item.message.created_at|date:'c' }}" data-day="{{ item.message.created_at|date:'Y-m-d' }}">
+        <div class="tchat-avatar{% if not item.show_head %} tchat-avatar--spacer{% endif %}" aria-hidden="true">{% if item.show_head %}{{ item.initials }}{% endif %}</div>
+        <div class="tchat-bubble-wrap">
+          {% if item.show_head %}
+            <div class="tchat-meta">
+              <strong>{{ item.author_name }}</strong>
+              <time datetime="{{ item.message.created_at|date:'c' }}" title="{{ item.message.created_at|date:'d M Y, H:i' }}">{{ item.message.created_at|timesince }} ago</time>
+            </div>
+          {% endif %}
+          {% if item.message.is_internal %}
+            <p class="tchat-note-label">Internal note — not visible to ISP</p>
+          {% endif %}
+          <div class="tchat-bubble">
+            <div class="tchat-body">{{ item.message.body|linebreaksbr }}</div>
+            {% if item.message.attachment %}
+              <a class="tchat-attach" href="{% url item.attachment_url_name item.message.pk %}">{{ item.message.attachment_name|default:"Screenshot" }}</a>
+            {% endif %}
+            <div class="tchat-foot">
+              {% if item.mine %}
+                <span class="tchat-delivery"{% if item.seen and item.seen_at_dt %} title="Seen at {{ item.seen_at_dt|date:'d M Y, H:i' }}" data-seen-at="{{ item.seen_at }}"{% endif %}>{% if item.seen %}Seen{% else %}Sent{% endif %}</span>
+              {% endif %}
+              <time class="tchat-time" datetime="{{ item.message.created_at|date:'c' }}" title="{{ item.message.created_at|date:'d M Y, H:i' }}">{{ item.message.created_at|timesince }} ago</time>
+            </div>
+          </div>
+        </div>
+      </article>
+    {% endif %}
+  {% endfor %}
+{% else %}
+  <div class="tchat-empty" data-empty-state>
+    <h3>No messages yet</h3>
+    <p>{{ empty_text|default:"Describe what's happening. Include router name and time if you can." }}</p>
+  </div>
+{% endif %}
