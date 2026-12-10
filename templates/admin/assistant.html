@@ -28,16 +28,15 @@
     <a class="btn btn--primary" href="{% url 'panel:help_ticket_new' %}">Open a ticket</a>
   </section>
 {% else %}
-  <div style="display:grid; grid-template-columns:240px minmax(0,1fr); gap:16px; align-items:start">
-    <aside class="card" style="padding:12px">
-      <h2 style="font-size:1rem; margin:0 0 8px">Conversations</h2>
+  <div class="assistant-layout">
+    <aside class="card chat-side">
+      <h2 class="chat-title">Conversations</h2>
       <div class="stack-8">
         {% for row in conversations %}
           <a href="?c={{ row.id }}"
-             class="card"
-             style="padding:10px; display:block; text-decoration:none; border-color:{% if conversation and conversation.id == row.id %}var(--orange){% else %}var(--line){% endif %}">
-            <strong class="small">{{ row.title|default:"New conversation"|truncatechars:38 }}</strong>
-            <div class="small muted" style="margin-top:4px">{{ row.updated_at|timesince }} ago</div>
+             class="card conv-item{% if conversation and conversation.id == row.id %} is-active{% endif %}">
+            <strong>{{ row.title|default:"New conversation"|truncatechars:38 }}</strong>
+            <div class="conv-item__meta">{{ row.updated_at|timesince }} ago</div>
           </a>
         {% empty %}
           <p class="small muted">No conversations yet. Ask the first question on the right.</p>
@@ -45,18 +44,15 @@
       </div>
     </aside>
 
-    <section class="card">
-      <div id="assistant-log"
-           style="height:440px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:12px; background:var(--cream)">
+    <section class="card chat-panel">
+      <div id="assistant-log" class="chatlog chatlog--tall">
         {% for message in thread %}
-          <div class="assistant-msg" data-message-id="{{ message.id }}"
-               style="margin-bottom:12px; text-align:{% if message.role == 'user' %}right{% else %}left{% endif %}">
-            <div style="display:inline-block; max-width:82%; padding:10px 14px; border-radius:10px; text-align:left;
-                        background:{% if message.role == 'user' %}#14213D; color:#FBF6EC{% else %}#FFFFFF; border:1px solid var(--line); color:#14213D{% endif %}">
-              <div class="small" style="white-space:pre-wrap">{{ message.body|linebreaksbr }}</div>
+          <div class="assistant-msg chatmsg{% if message.role == 'user' %} chatmsg--right{% endif %}" data-message-id="{{ message.id }}">
+            <div class="chatmsg__bubble {% if message.role == 'user' %}chatmsg__bubble--night{% else %}chatmsg__bubble--paper{% endif %}">
+              <div class="chatmsg__body">{{ message.body|linebreaksbr }}</div>
             </div>
             {% if message.role == "assistant" %}
-              <div class="row" style="gap:6px; margin-top:4px">
+              <div class="row chatmsg__actions">
                 <button type="button" class="btn btn--quiet btn--sm js-feedback" data-rating="up"
                         data-url="{% url 'panel:assistant_feedback' message.id %}"
                         {% if message.feedback.rating == "up" %}disabled aria-pressed="true"{% endif %}>Helpful</button>
@@ -67,8 +63,8 @@
             {% endif %}
           </div>
         {% empty %}
-          <div class="empty" style="padding:24px 8px">
-            <h3>Ask about this network</h3>
+          <div class="empty" style="padding:16px 8px">
+            <h3 style="font-size:0.9375rem; margin:0 0 4px">Ask about this network</h3>
             <p class="small">For example: "Why is my router offline?", "Did a payment of KES 50 settle?", or "How much SMS balance is left?".</p>
           </div>
         {% endfor %}
@@ -79,11 +75,11 @@
         <span class="small muted">Checking the guide and this network's read-only data.</span>
       </div>
 
-      <form id="assistant-form" data-url="{% url 'panel:assistant_send' %}" class="stack-8" style="margin-top:12px" data-busy="Asking">
+      <form id="assistant-form" data-url="{% url 'panel:assistant_send' %}" class="stack-8" style="margin-top:10px" data-busy="Asking">
         {% csrf_token %}
         <input type="hidden" name="conversation" value="{% if conversation %}{{ conversation.id }}{% endif %}">
         <label for="assistant-input" class="sr-only">Your question</label>
-        <textarea id="assistant-input" name="body" rows="3" maxlength="1200" required
+        <textarea id="assistant-input" class="chat-input" name="body" rows="2" maxlength="1200" required
                   placeholder="What is happening on this network?"></textarea>
         <div class="row-between" style="flex-wrap:wrap; gap:8px">
           <button class="btn btn--primary btn--sm" type="submit">Ask</button>
@@ -93,7 +89,7 @@
       <form id="assistant-ticket-form" method="post"
             action="{% if conversation %}{% url 'panel:assistant_ticket' conversation.id %}{% endif %}"
             data-template="/admin/help/assistant/ticket/__ID__/"
-            style="margin-top:12px" {% if not conversation %}hidden{% endif %}
+            style="margin-top:8px" {% if not conversation %}hidden{% endif %}
             data-confirm="Open a support ticket with this conversation attached?">
         {% csrf_token %}
         <button class="btn btn--secondary btn--sm" type="submit">Open a ticket with this conversation</button>
@@ -115,35 +111,18 @@
 
       function addMessage(role, text, messageId, feedbackUrl) {
         var wrapper = document.createElement("div");
-        wrapper.className = "assistant-msg";
+        wrapper.className = "assistant-msg chatmsg" + (role === "user" ? " chatmsg--right" : "");
         if (messageId) wrapper.dataset.messageId = messageId;
-        wrapper.style.marginBottom = "12px";
-        wrapper.style.textAlign = role === "user" ? "right" : "left";
         var bubble = document.createElement("div");
-        bubble.style.display = "inline-block";
-        bubble.style.maxWidth = "82%";
-        bubble.style.padding = "10px 14px";
-        bubble.style.borderRadius = "10px";
-        bubble.style.textAlign = "left";
-        if (role === "user") {
-          bubble.style.background = "#14213D";
-          bubble.style.color = "#FBF6EC";
-        } else {
-          bubble.style.background = "#FFFFFF";
-          bubble.style.border = "1px solid var(--line)";
-          bubble.style.color = "#14213D";
-        }
+        bubble.className = "chatmsg__bubble " + (role === "user" ? "chatmsg__bubble--night" : "chatmsg__bubble--paper");
         var body = document.createElement("div");
-        body.className = "small";
-        body.style.whiteSpace = "pre-wrap";
+        body.className = "chatmsg__body";
         body.textContent = text;
         bubble.appendChild(body);
         wrapper.appendChild(bubble);
         if (role === "assistant" && feedbackUrl) {
           var row = document.createElement("div");
-          row.className = "row";
-          row.style.gap = "6px";
-          row.style.marginTop = "4px";
+          row.className = "row chatmsg__actions";
           ["up", "down"].forEach(function (rating) {
             var rate = document.createElement("button");
             rate.type = "button";

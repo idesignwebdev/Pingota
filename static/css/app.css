@@ -2144,6 +2144,156 @@ tbody tr:hover {
   outline-color: var(--orange);
 }
 
+/* Panel chat surfaces (assistant + support inbox): compact, small type. */
+.assistant-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 700px);
+  gap: var(--space-3);
+  align-items: start;
+  justify-content: center;
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+.support-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 260px;
+  gap: var(--space-3);
+  align-items: start;
+  max-width: 1160px;
+  margin: 0 auto;
+}
+
+.chat-panel {
+  padding: var(--space-3);
+}
+
+.chat-side {
+  padding: var(--space-3);
+}
+
+.chat-title {
+  font-size: 0.875rem;
+  margin: 0 0 8px;
+}
+
+.chat-contact {
+  font-size: 0.9375rem;
+  margin: 0;
+}
+
+.conv-item {
+  display: block;
+  padding: 7px 9px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-size: 0.8125rem;
+}
+
+.conv-item:hover {
+  text-decoration: none;
+}
+
+.conv-item.is-active {
+  border-color: var(--orange);
+}
+
+.conv-item__meta {
+  margin-top: 2px;
+  font-size: 0.6875rem;
+  color: var(--ink-muted);
+}
+
+.chatlog {
+  height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: var(--space-3);
+  background: var(--cream);
+  font-size: 0.8125rem;
+}
+
+.chatlog--tall {
+  height: 380px;
+}
+
+.chatmsg {
+  margin-bottom: 8px;
+}
+
+.chatmsg--right {
+  text-align: right;
+}
+
+.chatmsg--center {
+  text-align: center;
+}
+
+.chatmsg__bubble {
+  display: inline-block;
+  max-width: 78%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.chatmsg__bubble--night {
+  background: #14213D;
+  color: #FBF6EC;
+}
+
+.chatmsg__bubble--agent {
+  background: #1C1917;
+  color: #FBF6EC;
+}
+
+.chatmsg__bubble--paper {
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  color: var(--navy);
+}
+
+.chatmsg__bubble--system {
+  background: #E5DCC8;
+  color: var(--navy);
+  font-size: 0.75rem;
+}
+
+.chatmsg__body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chatmsg__time {
+  font-size: 0.6875rem;
+  opacity: 0.7;
+  margin-top: 2px;
+}
+
+.chatmsg__actions {
+  margin-top: 4px;
+  gap: 6px;
+}
+
+.chat-input {
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 860px) {
+  .assistant-layout,
+  .support-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .chatlog,
+  .chatlog--tall {
+    height: 300px;
+  }
+}
+
 /* Voucher print sheet. */
 .sheet {
   padding: var(--space-5);

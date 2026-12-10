@@ -20,20 +20,19 @@
   </div>
 </div>
 
-<div style="display:grid; grid-template-columns:260px 1fr 300px; gap:16px; align-items:start">
+<div class="support-layout">
   <!-- Conversation list -->
-  <div class="card" style="padding:12px">
-    <h3 style="margin:0 0 8px">Conversations</h3>
+  <div class="card chat-side">
+    <h3 class="chat-title">Conversations</h3>
     <div class="stack-8">
       {% for conv in conversations %}
         <a href="?status={{ tab }}&c={{ conv.id }}"
-           class="card"
-           style="padding:10px; display:block; text-decoration:none; border-color:{% if active_conv and active_conv.id == conv.id %}var(--orange){% else %}var(--line){% endif %}">
+           class="card conv-item{% if active_conv and active_conv.id == conv.id %} is-active{% endif %}">
           <div class="row-between">
             <strong class="small mono">{{ conv.mac_address|default:conv.phone|default:"Guest" }}</strong>
             {% if conv.unread_agent %}<span class="badge badge--warn">{{ conv.unread_agent }}</span>{% endif %}
           </div>
-          <div class="small muted" style="margin-top:4px">
+          <div class="conv-item__meta">
             {% if conv.router %}{{ conv.router.name }}{% else %}Portal{% endif %}
             {% if conv.offline_fallback %} · SMS{% endif %}
             · {{ conv.updated_at|timesince }} ago
@@ -46,11 +45,11 @@
   </div>
 
   <!-- Active chat panel -->
-  <div class="card">
+  <div class="card chat-panel">
     {% if active_conv %}
-      <div class="row-between" style="margin-bottom:12px; flex-wrap:wrap; gap:8px">
+      <div class="row-between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px">
         <div>
-          <h3 style="margin:0">{{ active_conv.mac_address|default:active_conv.phone|default:"Guest" }}</h3>
+          <h3 class="chat-contact">{{ active_conv.mac_address|default:active_conv.phone|default:"Guest" }}</h3>
           {% if active_conv.phone and not active_conv.mac_address %}<span class="small muted">{% if support_view_can_see_phones %}{{ active_conv.phone }}{% else %}{{ active_conv.phone|mask_phone }}{% endif %}</span>{% endif %}
           <span class="small muted">Status: {{ active_conv.get_status_display }}{% if active_conv.assigned_to %} · Assigned to {{ active_conv.assigned_to.username }}{% endif %}</span>
         </div>
@@ -79,14 +78,13 @@
         </div>
       </div>
 
-      <div id="agent-chat-log"
-           data-poll-url="{% url 'panel:support_poll' active_conv.id %}"
-           style="height:340px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:12px; background:var(--cream); margin-bottom:12px">
+      <div id="agent-chat-log" class="chatlog" style="margin-bottom:10px"
+           data-poll-url="{% url 'panel:support_poll' active_conv.id %}">
         {% for msg in chat_messages %}
-          <div class="chat-msg" data-ts="{{ msg.created_at.isoformat }}" style="margin-bottom:10px; text-align:{% if msg.sender_type == 'agent' %}right{% elif msg.sender_type == 'system' %}center{% else %}left{% endif %}">
-            <div style="display:inline-block; max-width:80%; padding:8px 12px; border-radius:10px; background:{% if msg.sender_type == 'agent' %}#1C1917; color:#FBF6EC{% elif msg.sender_type == 'system' %}#E5DCC8; color:#14213D; font-size:12px{% else %}#FFFFFF; border:1px solid var(--line){% endif %}">
-              <div>{{ msg.body }}</div>
-              <div class="small" style="opacity:0.7; font-size:11px; margin-top:2px">{{ msg.created_at|date:"H:i" }}</div>
+          <div class="chat-msg chatmsg{% if msg.sender_type == 'agent' %} chatmsg--right{% elif msg.sender_type == 'system' %} chatmsg--center{% endif %}" data-ts="{{ msg.created_at.isoformat }}">
+            <div class="chatmsg__bubble {% if msg.sender_type == 'agent' %}chatmsg__bubble--agent{% elif msg.sender_type == 'system' %}chatmsg__bubble--system{% else %}chatmsg__bubble--paper{% endif %}">
+              <div class="chatmsg__body">{{ msg.body }}</div>
+              <div class="chatmsg__time">{{ msg.created_at|date:"H:i" }}</div>
             </div>
           </div>
         {% empty %}
@@ -104,12 +102,12 @@
 
       <form id="agent-reply-form" method="post" action="{% url 'panel:support_reply' active_conv.id %}" class="row" style="gap:8px">
         {% csrf_token %}
-        <input id="agent-reply-input" name="body" type="text" maxlength="1000" required placeholder="{% if active_conv.offline_fallback %}{% if support_view_can_see_phones %}Type SMS reply to {{ active_conv.phone }}...{% else %}Type SMS reply...{% endif %}{% else %}Type your reply...{% endif %}" style="flex:1">
+        <input id="agent-reply-input" class="chat-input" name="body" type="text" maxlength="1000" required placeholder="{% if active_conv.offline_fallback %}{% if support_view_can_see_phones %}Type SMS reply to {{ active_conv.phone }}...{% else %}Type SMS reply...{% endif %}{% else %}Type your reply...{% endif %}" style="flex:1">
         <button class="btn btn--primary btn--sm" type="submit">{% if active_conv.offline_fallback %}Send SMS{% else %}Send{% endif %}</button>
       </form>
     {% else %}
-      <div class="empty">
-        <h3>Select a conversation</h3>
+      <div class="empty" style="padding:16px 8px">
+        <h3 style="font-size:0.9375rem; margin:0 0 4px">Select a conversation</h3>
         <p class="small">Choose a conversation on the left to view customer context and reply.</p>
       </div>
     {% endif %}
@@ -119,7 +117,7 @@
   <div class="stack-16">
     {% if active_conv and customer_ctx %}
     <div class="card">
-      <h3 style="margin-bottom:8px">Customer Context</h3>
+      <h3 class="chat-title">Customer Context</h3>
       <dl class="kv">
         <dt>MAC</dt><dd class="mono">{{ customer_ctx.mac }}</dd>
         <dt>IP</dt><dd class="mono">{{ customer_ctx.ip }}</dd>
@@ -136,8 +134,8 @@
         {% endif %}
       </dl>
 
-      <hr style="margin:14px 0; border:0; border-top:1px solid var(--line)">
-      <h4 style="margin:0 0 8px">Quick actions</h4>
+      <hr style="margin:10px 0; border:0; border-top:1px solid var(--line)">
+      <h4 style="font-size:0.8125rem; margin:0 0 6px">Quick actions</h4>
       <div class="stack-8">
         <form method="post" action="{% url 'panel:support_reactivate' active_conv.id %}"
               data-confirm="Re-sync the customer's paid package to the router?">
@@ -152,7 +150,7 @@
         <form method="post" action="{% url 'panel:support_check_mpesa' active_conv.id %}" class="stack-8"
               data-confirm="Look up this M-Pesa code against callbacks and Daraja?">
           {% csrf_token %}
-          <input name="mpesa_code" type="text" maxlength="60" required placeholder="M-Pesa code (e.g. QK12ABC345)">
+          <input class="chat-input" name="mpesa_code" type="text" maxlength="60" required placeholder="M-Pesa code (e.g. QK12ABC345)">
           <button class="btn btn--primary btn--sm btn--block" type="submit">Check M-Pesa code</button>
         </form>
         {% if mpesa_check %}
@@ -175,11 +173,11 @@
     {% endif %}
 
     <div class="card">
-      <h3 style="margin-bottom:8px">Quick Replies</h3>
+      <h3 class="chat-title">Quick Replies</h3>
       <form method="post" action="{% url 'panel:quick_reply_create' %}" class="stack-8">
         {% csrf_token %}
-        <input name="title" type="text" maxlength="60" required placeholder="Label (e.g. Reconnect)">
-        <textarea name="body" rows="2" maxlength="500" required placeholder="Canned message text..."></textarea>
+        <input class="chat-input" name="title" type="text" maxlength="60" required placeholder="Label (e.g. Reconnect)">
+        <textarea class="chat-input" name="body" rows="2" maxlength="500" required placeholder="Canned message text..."></textarea>
         <button class="btn btn--secondary btn--sm" type="submit">Save quick reply</button>
       </form>
       {% if quick_replies %}
@@ -220,33 +218,15 @@
     }
     function appendMsg(m) {
       var wrap = document.createElement('div');
-      wrap.className = 'chat-msg';
+      wrap.className = 'chat-msg chatmsg' + (m.sender_type === 'agent' ? ' chatmsg--right' : (m.sender_type === 'system' ? ' chatmsg--center' : ''));
       wrap.setAttribute('data-ts', m.created_at);
-      wrap.style.marginBottom = '10px';
-      wrap.style.textAlign = m.sender_type === 'agent' ? 'right' : (m.sender_type === 'system' ? 'center' : 'left');
       var bubble = document.createElement('div');
-      bubble.style.display = 'inline-block';
-      bubble.style.maxWidth = '80%';
-      bubble.style.padding = '8px 12px';
-      bubble.style.borderRadius = '10px';
-      if (m.sender_type === 'agent') {
-        bubble.style.background = '#1C1917';
-        bubble.style.color = '#FBF6EC';
-      } else if (m.sender_type === 'system') {
-        bubble.style.background = '#E5DCC8';
-        bubble.style.color = '#14213D';
-        bubble.style.fontSize = '12px';
-      } else {
-        bubble.style.background = '#FFFFFF';
-        bubble.style.border = '1px solid var(--line)';
-      }
+      bubble.className = 'chatmsg__bubble ' + (m.sender_type === 'agent' ? 'chatmsg__bubble--agent' : (m.sender_type === 'system' ? 'chatmsg__bubble--system' : 'chatmsg__bubble--paper'));
       var body = document.createElement('div');
+      body.className = 'chatmsg__body';
       body.textContent = m.body;
       var ts = document.createElement('div');
-      ts.className = 'small';
-      ts.style.opacity = '0.7';
-      ts.style.fontSize = '11px';
-      ts.style.marginTop = '2px';
+      ts.className = 'chatmsg__time';
       ts.textContent = m.time_label || '';
       bubble.appendChild(body);
       bubble.appendChild(ts);
