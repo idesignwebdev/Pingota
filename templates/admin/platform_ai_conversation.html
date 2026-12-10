@@ -1,0 +1,36 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Conversation - Pingota platform{% endblock %}
+{% block platform %}
+<p class="small"><a href="{% url 'platform:ai_conversations' %}">All conversations</a></p>
+<div class="page-head">
+  <div>
+    <h1 style="font-size:1.7rem">{{ conversation.title|default:"Untitled conversation" }}</h1>
+    <p class="muted"><a href="{% url 'platform:isp_detail' conversation.isp.id %}">{{ conversation.isp.name }}</a> · {{ conversation.user.username|default:"no user" }} · {{ conversation.tokens_used }} tokens · started {{ conversation.created_at|date:"d M Y H:i" }}</p>
+  </div>
+</div>
+
+<div class="grid-lead">
+  <section class="card">
+    <h2 style="font-size:1.25rem; margin:0 0 12px">Messages</h2>
+    <div class="platform-thread">
+      {% for message in messages %}
+        <article style="margin-bottom:14px">
+          <div class="row-between"><strong class="small">{{ message.get_role_display }}</strong><span class="small muted">{{ message.created_at|date:"d M H:i" }}{% if message.tokens %} · {{ message.tokens }} tokens{% endif %}{% if message.model %} · {{ message.model }}{% endif %}</span></div>
+          <div class="small" style="white-space:pre-wrap; margin-top:4px">{{ message.body }}</div>
+          {% if message.feedback %}<span class="badge {% if message.feedback.rating == 'up' %}badge--ok{% else %}badge--warn{% endif %}">Rated {{ message.feedback.get_rating_display }}</span>{% endif %}
+        </article>
+      {% empty %}
+        <p class="small muted">No messages in this conversation.</p>
+      {% endfor %}
+    </div>
+  </section>
+  <aside class="card">
+    <h3 style="margin-bottom:8px">Tool calls</h3>
+    <div class="stack-8 small">
+      {% for call in tool_calls %}
+        <div><strong>{{ call.tool }}</strong> · {{ call.created_at|date:"d M H:i" }}{% if call.result_summary %}<br><span class="muted">{{ call.result_summary }}</span>{% endif %}</div>
+      {% empty %}<p class="muted">No tools were called in this conversation.</p>{% endfor %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

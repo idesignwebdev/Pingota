@@ -98,8 +98,10 @@ def panel_required(view):
             )
         request.membership = membership
         if membership is None:
-            if request.user.is_superuser:
-                return redirect("/django-admin/")
+            from apps.web.platform_views import platform_role
+
+            if platform_role(request.user):
+                return redirect("/platform/")
             raise Http404("This account is not attached to a network. Ask the platform owner to invite it.")
         if membership.isp.service_suspended:
             from apps.web.plan_views import purchasable_plans

@@ -1,0 +1,196 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}{{ selected.subject }} - Pingota platform{% endblock %}
+{% block platform %}
+<p class="small"><a href="{% url 'platform:support' %}">Back to inbox</a></p>
+<div class="page-head">
+  <div>
+    <h1 style="font-size:1.8rem">{{ selected.subject }}</h1>
+    <p class="muted">
+      <a href="{% url 'platform:isp_detail' selected.isp.id %}">{{ selected.isp.name }}</a> ·
+      {{ selected.get_category_display }} · opened {{ selected.created_at|date:"d M Y H:i" }}
+      {% if selected.requester %} by {{ selected.requester.username }}{% endif %} ·
+      {{ selected.get_status_display }} · {{ selected.get_priority_display }} priority
+    </p>
+  </div>
+</div>
+
+<div class="platform-grid-3">
+  <section class="card">
+    <div class="platform-thread">
+      {% for message in thread %}
+        <article style="margin-bottom:16px">
+          <div class="row-between" style="gap:8px">
+            <strong class="small">
+              {% if message.author_type == "tenant" %}{{ message.author.username|default:"ISP" }}{% elif message.author_type == "platform" %}Pingota{% else %}System{% endif %}
+              {% if message.is_internal %}<span class="badge badge--warn">Internal note</span>{% endif %}
+            </strong>
+            <span class="small muted">{{ message.created_at|date:"d M H:i" }}</span>
+          </div>
+          <div class="small" style="white-space:pre-wrap; margin-top:4px">{{ message.body }}</div>
+          {% if message.attachment %}<a class="small" href="{% url 'platform:support_attachment' message.id %}">{{ message.attachment_name|default:"Screenshot" }}</a>{% endif %}
+        </article>
+      {% empty %}
+        <p class="small muted">No messages yet.</p>
+      {% endfor %}
+    </div>
+
+    <form method="post" action="{% url 'platform:support_reply' selected.id %}" class="stack-8" style="margin-top:16px" id="reply-form" data-busy="Sending reply">
+      {% csrf_token %}
+      <label for="platform-reply">Reply</label>
+      <textarea id="platform-reply" name="body" rows="4" maxlength="5000" required placeholder="Answer the ISP. Ctrl+Enter sends."></textarea>
+      <div class="row" style="gap:12px; flex-wrap:wrap; align-items:center">
+        <label class="check" style="margin:0"><input type="checkbox" name="internal" id="internal-note"> Internal note (hidden from the ISP)</label>
+      </div>
+      <div class="row" style="gap:8px; flex-wrap:wrap">
+        <button class="btn btn--primary btn--sm" type="submit" name="outcome" value="send" data-confirm="Send this reply to the ISP?">Send</button>
+        <button class="btn btn--secondary btn--sm" type="submit" name="outcome" value="pending">Send and set pending</button>
+        <button class="btn btn--quiet btn--sm" type="submit" name="outcome" value="close" data-confirm="Send this reply and close the ticket?">Send and close</button>
+      </div>
+      <p class="help">The ISP sees the reply in their panel and gets an email. SMS is only sent when they have the SMS add-on and left a contact number.</p>
+    </form>
+
+    {% if canned %}
+      <div class="row" style="gap:6px; flex-wrap:wrap; margin-top:12px">
+        {% for reply in canned %}
+          <button type="button" class="btn btn--quiet btn--sm js-canned" data-body="{{ reply.body }}">{{ reply.title }}</button>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <hr style="border:0; border-top:1px solid var(--line); margin:20px 0">
+    <h3 style="margin-bottom:8px">Timeline</h3>
+    <div class="stack-8 small">
+      {% for at, label, actor in timeline %}
+        <div class="row-between"><span>{{ label }}{% if actor %} · {{ actor }}{% endif %}</span><span class="muted">{{ at|date:"d M H:i" }}</span></div>
+      {% empty %}<p class="muted">No timeline yet.</p>{% endfor %}
+    </div>
+  </section>
+
+  <aside class="stack-16">
+    <section class="card">
+      <h3 style="margin-bottom:12px">Ticket</h3>
+      <form method="post" action="{% url 'platform:support_update' selected.id %}" class="stack-8" data-confirm="Save this status and priority change?">
+        {% csrf_token %}
+        <label for="ticket-status">Status</label>
+        <select id="ticket-status" name="status">
+          {% for value, label in statuses %}<option value="{{ value }}" {% if selected.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <label for="ticket-priority">Priority</label>
+        <select id="ticket-priority" name="priority">
+          {% for value, label in priorities %}<option value="{{ value }}" {% if selected.priority == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <button class="btn btn--secondary btn--sm" type="submit">Save ticket</button>
+      </form>
+      <form method="post" action="{% url 'platform:support_assign' selected.id %}" class="row" style="gap:4px; margin-top:12px" data-confirm="Change who is assigned to this ticket?">
+        {% csrf_token %}
+        <select name="member_id" aria-label="Assign ticket">
+          <option value="me">Assign to me</option>
+          <option value="none">Unassign</option>
+          {% for member in members %}<option value="{{ member.id }}" {% if selected.assigned_to_id == member.id %}selected{% endif %}>{{ member.username }}</option>{% endfor %}
+        </select>
+        <button class="btn btn--quiet btn--sm" type="submit">Assign</button>
+      </form>
+      {% if selected.status != "closed" %}
+      <form method="post" action="{% url 'platform:support_close' selected.id %}" data-confirm="Close this ticket without a reply?" style="margin-top:8px">
+        {% csrf_token %}<button class="btn btn--danger btn--sm" type="submit">Close ticket</button>
+      </form>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h3 style="margin-bottom:8px">ISP context</h3>
+      <dl class="kv">
+        <dt>Plan</dt><dd>{{ context.plan }}{% if context.plan_ends_at %} · paid plan ends {{ context.plan_ends_at|date:"d M Y" }}{% endif %}</dd>
+        <dt>SMS wallet</dt><dd>{% if context.wallet_balance is not None %}KES {{ context.wallet_balance|floatformat:2 }}{% else %}No wallet{% endif %}</dd>
+        <dt>Customers</dt><dd>{{ context.customer_count }}</dd>
+        <dt>Open tickets</dt><dd>{{ context.open_tickets }}</dd>
+        <dt>Last payment</dt><dd>{% if context.last_payment %}{{ context.last_payment.currency }} {{ context.last_payment.amount }} · {{ context.last_payment.status }} · {{ context.last_payment.callback_status }}{% else %}None yet{% endif %}</dd>
+        <dt>Phone access</dt><dd>{% if selected.share_phone %}Allowed by ISP{% else %}Hidden{% endif %}</dd>
+      </dl>
+      {% if context.addons %}
+        <h4 style="margin:12px 0 6px">Add-ons</h4>
+        <div class="stack-8 small">
+          {% for addon in context.addons %}<div class="row-between"><span>{{ addon.name }}{% if addon.comped %} · comped{% endif %}</span>{% if addon.current %}<span class="badge badge--ok">Active</span>{% else %}<span class="badge badge--off">{{ addon.status }}</span>{% endif %}</div>{% endfor %}
+        </div>
+      {% endif %}
+      <h4 style="margin:12px 0 6px">Routers</h4>
+      <div class="stack-8 small">
+        {% for router in context.routers %}
+          <div class="row-between"><span>{{ router.name }}</span><span class="muted">{{ router.status }}{% if router.last_seen %} · seen {{ router.last_seen|date:"d M H:i" }}{% endif %}</span></div>
+        {% empty %}<p class="muted">No routers yet.</p>{% endfor %}
+      </div>
+      {% if context.recent_errors %}
+        <hr style="border:0; border-top:1px solid var(--line); margin:12px 0">
+        <h4 style="margin:0 0 6px">Recent errors</h4>
+        {% for error in context.recent_errors %}<p class="small muted" style="margin-bottom:6px">{{ error.event }} · {{ error.detail }}</p>{% endfor %}
+      {% endif %}
+      {% if selected.share_phone %}
+      <form method="post" action="{% url 'platform:support_phone_access' selected.id %}" style="margin-top:12px" data-confirm="Hide customer phone numbers for this ticket again?">
+        {% csrf_token %}<button class="btn btn--quiet btn--sm btn--block" type="submit">Hide phone numbers again</button>
+      </form>
+      {% endif %}
+      <p class="help">No provider keys, passwords, or customer phone numbers are included here.</p>
+      {% if isp_tickets %}
+        <h4 style="margin:12px 0 6px">Other tickets from this ISP</h4>
+        <div class="stack-8 small">{% for t in isp_tickets %}<div><a href="{% url 'platform:support_ticket' t.id %}">{{ t.subject|truncatechars:52 }}</a> <span class="muted">· {{ t.get_status_display }}</span></div>{% endfor %}</div>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h3 style="margin-bottom:8px">View as ISP</h3>
+      <p class="small">Read-only for 30 minutes and audited. Secrets stay hidden; phone numbers show only when the ISP allowed them on this ticket.</p>
+      <form method="post" action="{% url 'platform:support_view_as' selected.id %}" class="stack-8">
+        {% csrf_token %}
+        <label for="view-reason">Reason</label>
+        <input id="view-reason" name="reason" type="text" minlength="5" maxlength="300" required placeholder="Checking the router screen raised in this ticket">
+        <button class="btn btn--secondary btn--sm btn--block" type="submit">Open read-only panel</button>
+      </form>
+      {% if support_sessions %}
+        <hr style="border:0; border-top:1px solid var(--line); margin:12px 0">
+        <h4 style="margin:0 0 6px">Recent support views</h4>
+        {% for session in support_sessions %}<p class="small muted" style="margin-bottom:6px">{{ session.platform_user.username }} · {{ session.created_at|date:"d M H:i" }} · {{ session.reason|truncatechars:60 }}</p>{% endfor %}
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h3 style="margin-bottom:8px">Add a quick reply</h3>
+      <form method="post" action="{% url 'platform:support_canned_create' %}" class="stack-8">
+        {% csrf_token %}
+        <input type="hidden" name="ticket_id" value="{{ selected.id }}">
+        <input name="title" type="text" maxlength="80" required placeholder="Short title" aria-label="Quick reply title">
+        <textarea name="body" rows="3" maxlength="2000" required placeholder="Reply text the team can reuse" aria-label="Quick reply text"></textarea>
+        <button class="btn btn--quiet btn--sm" type="submit">Save quick reply</button>
+      </form>
+    </section>
+  </aside>
+</div>
+
+<script>
+  document.querySelectorAll(".js-canned").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var target = document.getElementById("platform-reply");
+      if (!target) return;
+      target.value = button.dataset.body || "";
+      target.focus();
+    });
+  });
+  document.querySelectorAll("#reply-form button[data-confirm]").forEach(function (button) {
+    button.addEventListener("click", function (event) {
+      if (!window.confirm(button.dataset.confirm)) { event.preventDefault(); }
+    });
+  });
+  var replyBox = document.getElementById("platform-reply");
+  var replyForm = document.getElementById("reply-form");
+  if (replyBox && replyForm) {
+    replyBox.addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        if (typeof replyForm.requestSubmit === "function") {
+          var send = replyForm.querySelector('button[name="outcome"][value="send"]');
+          if (send) { send.click(); } else { replyForm.requestSubmit(); }
+        } else { replyForm.submit(); }
+      }
+    });
+  }
+</script>
+{% endblock %}

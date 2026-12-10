@@ -10,11 +10,13 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from django.db.models import Q
+
 from apps.assistant import client as ai_client
-from apps.assistant.models import AIMessage, AIPolicy, AIToolCall
+from apps.assistant.models import AIFeedback, AIMessage, AIConversation, AIPolicy, AISetting, AIToolCall
 from apps.assistant.services import global_ai_enabled, set_global_ai
 from apps.tenants.models import Isp, PlatformAuditLog
-from apps.web.platform_views import platform_required, write_platform_audit
+from apps.web.platform_views import owner_required, paginate, platform_required, write_platform_audit
 
 
 def _today():
@@ -79,11 +81,15 @@ def ai_overview(request):
             "rows": rows,
             "total_tokens": sum(usage.values()),
             "audit": PlatformAuditLog.objects.filter(action__startswith="ai.")[:20],
+            "history": PlatformAuditLog.objects.filter(action__startswith="ai.").order_by("-created_at")[:50],
+            "ai_setting": AISetting.objects.first(),
+            "recent_feedback": AIFeedback.objects.select_related("message__conversation__isp").order_by("-created_at")[:10],
+            "recent_tool_calls": AIToolCall.objects.select_related("isp").order_by("-created_at")[:10],
         },
     )
 
 
-@platform_required
+@owner_required
 @require_POST
 def ai_global_toggle(request):
     enabled = request.POST.get("enabled") == "on"
@@ -95,7 +101,7 @@ def ai_global_toggle(request):
     return redirect("platform:ai")
 
 
-@platform_required
+@owner_required
 @require_POST
 def ai_tenant_toggle(request, isp_id):
     isp = get_object_or_404(Isp, pk=isp_id)
@@ -110,7 +116,7 @@ def ai_tenant_toggle(request, isp_id):
     return redirect("platform:ai")
 
 
-@platform_required
+@owner_required
 @require_POST
 def ai_policy_save(request, isp_id):
     isp = get_object_or_404(Isp, pk=isp_id)
@@ -138,3 +144,72 @@ def ai_policy_save(request, isp_id):
     )
     messages.success(request, f"Quick help limits saved for {isp.name}.")
     return redirect("platform:ai")
+
+
+@platform_required
+@require_GET
+def ai_conversations(request):
+    q = (request.GET.get("q") or "").strip()
+    isp_slug = (request.GET.get("tenant") or "").strip()
+    conversations = AIConversation.objects.select_related("isp", "user").order_by("-updated_at")
+    if isp_slug:
+        conversations = conversations.filter(isp__slug=isp_slug)
+    if q:
+        conversations = conversations.filter(
+            Q(title__icontains=q) | Q(isp__name__icontains=q) | Q(user__username__icontains=q)
+        )
+    page_obj, querystring = paginate(request, conversations, per_page=25)
+    return render(
+        request,
+        "admin/platform_ai_conversations.html",
+        {
+            "platform_nav": "ai",
+            "conversations": page_obj,
+            "page_obj": page_obj,
+            "querystring": querystring,
+            "q": q,
+            "tenant_slug": isp_slug,
+            "tenants": Isp.objects.order_by("name"),
+        },
+    )
+
+
+@platform_required
+@require_GET
+def ai_conversation_detail(request, conversation_id):
+    conversation = get_object_or_404(
+        AIConversation.objects.select_related("isp", "user"), pk=conversation_id
+    )
+    return render(
+        request,
+        "admin/platform_ai_conversation.html",
+        {
+            "platform_nav": "ai",
+            "conversation": conversation,
+            "messages": conversation.messages.order_by("created_at"),
+            "tool_calls": conversation.tool_calls.order_by("created_at"),
+        },
+    )
+
+
+@platform_required
+@require_GET
+def ai_feedback(request):
+    rating = (request.GET.get("rating") or "").strip()
+    feedback = AIFeedback.objects.select_related("message__conversation__isp").order_by("-created_at")
+    if rating in {"up", "down"}:
+        feedback = feedback.filter(rating=rating)
+    page_obj, querystring = paginate(request, feedback, per_page=25)
+    return render(
+        request,
+        "admin/platform_ai_feedback.html",
+        {
+            "platform_nav": "ai",
+            "feedback": page_obj,
+            "page_obj": page_obj,
+            "querystring": querystring,
+            "rating": rating,
+            "up_count": AIFeedback.objects.filter(rating="up").count(),
+            "down_count": AIFeedback.objects.filter(rating="down").count(),
+        },
+    )

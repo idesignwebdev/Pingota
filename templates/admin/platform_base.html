@@ -1,30 +1,55 @@
 {% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/platform.css' %}">{% endblock %}
 {% block body %}
-<div class="panel panel--workspace">
-  <div class="panel__bar">
-    <div class="wrap panel__bar-inner">
-      <a class="logo" href="/platform/sms/">Pingota platform</a>
-      <nav class="site-nav panel__nav" aria-label="Platform sections">
-        <a href="/platform/sms/" {% if platform_nav == "sms" %}aria-current="page"{% endif %}>SMS</a>
-        <a href="/platform/support/" {% if platform_nav == "support" %}aria-current="page"{% endif %}>Support</a>
-        <a href="/platform/enquiries/" {% if platform_nav == "enquiries" %}aria-current="page"{% endif %}>Enquiries</a>
-        <a href="/platform/ai/" {% if platform_nav == "ai" %}aria-current="page"{% endif %}>Quick help</a>
-        <a href="/django-admin/">Django admin</a>
-      </nav>
-      <div class="panel__account">
-        <span class="small">{{ request.user.get_username }}</span>
-        <form method="post" action="/admin/logout/">
-          {% csrf_token %}
-          <button class="btn btn--ghost btn--sm" type="submit">Sign out</button>
-        </form>
-      </div>
+<div class="platform-shell">
+  <div class="platform-sidebar">
+    <a class="logo" href="{% url 'platform:dashboard' %}">Pingota platform</a>
+    <nav class="platform-nav" aria-label="Platform sections">
+      <a href="{% url 'platform:dashboard' %}" {% if platform_nav == "dashboard" %}aria-current="page"{% endif %}>Dashboard</a>
+      <a href="{% url 'platform:support' %}" {% if platform_nav == "support" %}aria-current="page"{% endif %}>
+        <span>Support</span>
+        {% if platform_unread_count %}<span class="platform-badge" aria-label="{{ platform_unread_count }} unreplied">{{ platform_unread_count }}</span>{% endif %}
+      </a>
+      <a href="{% url 'platform:isps' %}" {% if platform_nav == "isps" %}aria-current="page"{% endif %}>ISPs</a>
+      <a href="{% url 'platform:addons' %}" {% if platform_nav == "addons" %}aria-current="page"{% endif %}>Add-ons</a>
+      <a href="{% url 'platform:sms' %}" {% if platform_nav == "sms" %}aria-current="page"{% endif %}>SMS</a>
+      <a href="{% url 'platform:health' %}" {% if platform_nav == "health" %}aria-current="page"{% endif %}>Platform health</a>
+      <a href="{% url 'platform:ai' %}" {% if platform_nav == "ai" %}aria-current="page"{% endif %}>Quick help</a>
+      <a href="{% url 'platform:payments' %}" {% if platform_nav == "payments" %}aria-current="page"{% endif %}>Payments</a>
+      <a href="{% url 'platform:users' %}" {% if platform_nav == "users" %}aria-current="page"{% endif %}>Users</a>
+      <a href="{% url 'platform:audit' %}" {% if platform_nav == "audit" %}aria-current="page"{% endif %}>Audit log</a>
+      <a href="{% url 'platform:enquiries' %}" {% if platform_nav == "enquiries" %}aria-current="page"{% endif %}>Enquiries</a>
+      <a href="/django-admin/">Django admin</a>
+    </nav>
+    <div class="platform-sidebar__foot">
+      <p class="small" style="margin:0 0 8px">{{ request.user.get_username }}{% if platform_role %} · {{ platform_role }}{% endif %}</p>
+      <form method="post" action="/admin/logout/">
+        {% csrf_token %}
+        <button class="btn btn--ghost btn--sm" type="submit" style="color:var(--cream)">Sign out</button>
+      </form>
     </div>
   </div>
-  <main class="panel__body" id="main">
+  <main class="platform-main" id="main">
     <div class="wrap">
+      {% if support_view %}
+        <div class="alert alert--warn" role="status" style="margin-bottom:20px">
+          <strong>Read-only support view.</strong>
+          {{ support_view.tenant.name }} · {{ support_view.reason }} · ends {{ support_view.expires_at|date:"H:i" }}.
+          <a href="{% url 'platform:support_exit' %}">Exit support view</a>
+        </div>
+      {% endif %}
       {% include "partials/messages.html" %}
       {% block platform %}{% endblock %}
     </div>
   </main>
 </div>
+<dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Confirm this action</h2>
+  <p id="confirm-message" data-confirm-message>This action cannot be undone.</p>
+  <div class="dialog__actions">
+    <button class="btn btn--secondary" type="button" data-confirm-cancel>Cancel</button>
+    <button class="btn btn--danger" type="button" data-confirm-accept>Continue</button>
+  </div>
+</dialog>
 {% endblock %}

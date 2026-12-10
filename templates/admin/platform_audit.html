@@ -1,0 +1,69 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Audit log - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>Audit log</h1><p class="muted">Every platform decision, and every recorded action inside an ISP panel.</p></div></div>
+
+<form method="get" class="platform-filters">
+  <div><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="Action, target, or detail"></div>
+  <div><label for="actor">Actor</label><input id="actor" name="actor" type="search" value="{{ actor }}" placeholder="Username"></div>
+  <div><label for="isp">ISP</label><input id="isp" name="isp" type="search" value="{{ isp_q }}" placeholder="Slug or name"></div>
+  <div><label for="action">Action contains</label><input id="action" name="action" type="search" value="{{ action }}" placeholder="sms. / support."></div>
+  <div><label for="date_from">From</label><input id="date_from" name="date_from" type="date" value="{{ date_from }}"></div>
+  <div><label for="date_to">To</label><input id="date_to" name="date_to" type="date" value="{{ date_to }}"></div>
+  <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  <a class="btn btn--quiet btn--sm" href="?{{ querystring }}{% if querystring %}&{% endif %}export=csv">Export platform CSV</a>
+</form>
+
+<section class="card">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Platform actions</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>Action</th><th>Target</th><th>Actor</th><th>When</th><th>Detail</th></tr></thead>
+      <tbody>
+        {% for entry in entries %}
+          <tr>
+            <td class="mono small">{{ entry.action }}</td>
+            <td class="small">{{ entry.target|default:"—" }}</td>
+            <td class="small">{{ entry.actor.username|default:"system" }}</td>
+            <td class="small">{{ entry.created_at|date:"d M H:i" }}</td>
+            <td class="small">{{ entry.detail|truncatechars:110 }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="small muted">No platform actions match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/platform_pagination.html" %}
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">ISP panel actions</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>Action</th><th>ISP</th><th>Target</th><th>Actor</th><th>When</th></tr></thead>
+      <tbody>
+        {% for entry in tenant_entries %}
+          <tr>
+            <td class="mono small">{{ entry.action }}</td>
+            <td class="small"><a href="{% url 'platform:isp_detail' entry.isp.id %}">{{ entry.isp.name }}</a></td>
+            <td class="small">{{ entry.target|default:"—" }}</td>
+            <td class="small">{{ entry.actor.username|default:"system" }}</td>
+            <td class="small">{{ entry.created_at|date:"d M H:i" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="small muted">No ISP actions match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if tenant_entries.paginator.num_pages > 1 %}
+  <nav class="platform-pagination" aria-label="ISP audit pages">
+    {% if tenant_entries.has_previous %}<a href="?{{ querystring }}{% if querystring %}&{% endif %}tenant_page={{ tenant_entries.previous_page_number }}">Previous</a>{% endif %}
+    <span class="muted">Page {{ tenant_entries.number }} of {{ tenant_entries.paginator.num_pages }}</span>
+    {% if tenant_entries.has_next %}<a href="?{{ querystring }}{% if querystring %}&{% endif %}tenant_page={{ tenant_entries.next_page_number }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+  <p class="small muted" style="margin-top:16px">Edge case: <a href="/django-admin/tenants/platformauditlog/">Platform audit log in Django admin</a></p>
+</section>
+{% endblock %}

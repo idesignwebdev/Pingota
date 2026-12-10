@@ -1,0 +1,68 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Add-ons - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>Add-ons</h1><p class="muted">Catalogue prices and every ISP's entitlement.</p></div></div>
+
+<section class="card" style="padding:0">
+  <div class="data-card card" style="padding:0; border:0">
+    <table>
+      <thead><tr><th>Add-on</th><th>Code</th><th>Price KES</th><th>On sale</th>{% if platform_role in "owner finance" %}<th>Change price</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for addon in catalogue %}
+          <tr>
+            <td><strong>{{ addon.name }}</strong></td>
+            <td class="mono small">{{ addon.code }}</td>
+            <td>{{ addon.price|floatformat:2 }}</td>
+            <td>{% if addon.active %}<span class="badge badge--ok">On sale</span>{% else %}<span class="badge badge--off">Off sale</span>{% endif %}</td>
+            {% if platform_role in "owner finance" %}
+            <td>
+              <form method="post" action="{% url 'platform:addon_price' addon.id %}" class="row" style="gap:8px; flex-wrap:wrap" data-confirm="Change the price of {{ addon.name }}?{% if addon.code == 'sms' %} SMS form has its own page too.{% endif %}">
+                {% csrf_token %}
+                <input name="price" type="number" min="0" step="0.01" value="{{ addon.price }}" required style="max-width:110px" aria-label="Price for {{ addon.name }}">
+                <label class="check"><input type="checkbox" name="active" {% if addon.active %}checked{% endif %}> On sale</label>
+                <input name="reason" type="text" minlength="5" required placeholder="Reason" style="max-width:170px" aria-label="Reason">
+                <button class="btn btn--quiet btn--sm" type="submit">Save</button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="small muted">No add-ons defined yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Tenant add-ons</h2>
+  <form method="get" class="platform-filters">
+    <div><label for="q">Search ISP</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+    <div><label for="addon">Add-on</label><select id="addon" name="addon"><option value="">Any</option>{% for addon in catalogue %}<option value="{{ addon.code }}" {% if addon_filter == addon.code %}selected{% endif %}>{{ addon.name }}</option>{% endfor %}</select></div>
+    <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>{% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  </form>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>ISP</th><th>Add-on</th><th>Status</th><th>Mode</th><th>Comped</th><th>Daily cap</th><th>Expires</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td><a href="{% url 'platform:isp_detail' row.isp.id %}">{{ row.isp.name }}</a></td>
+            <td>{{ row.addon.name }}</td>
+            <td>{% if row.is_current %}<span class="badge badge--ok">Active</span>{% else %}<span class="badge badge--off">{{ row.get_status_display }}</span>{% endif %}</td>
+            <td class="small">{{ row.get_mode_display }}</td>
+            <td class="small">{% if row.comped %}Yes{% else %}No{% endif %}</td>
+            <td>{{ row.daily_cap }}</td>
+            <td class="small">{% if row.expires_at %}{{ row.expires_at|date:"d M Y" }}{% else %}—{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="small muted">No tenant add-ons match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/platform_pagination.html" %}
+  <p class="small" style="margin:16px 0 0">Change an entitlement from the <a href="{% url 'platform:isps' %}">ISP page</a>. SMS detail: <a href="{% url 'platform:sms' %}">SMS</a> · <a href="{% url 'platform:wallets' %}">Wallets and top-ups</a> · <a href="{% url 'platform:providers' %}">Provider configs</a></p>
+</section>
+{% endblock %}

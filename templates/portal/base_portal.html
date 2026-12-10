@@ -118,7 +118,7 @@
       if (m.created_at) state.lastTs = m.created_at;
     }
     function setOnlineUI(online) {
-      statusEl.textContent = online ? 'Agent online' : 'Offline — leave phone for SMS reply';
+      statusEl.textContent = online ? 'Agent online' : 'Offline. You will receive an SMS reply.';
       phoneEl.style.display = online ? 'none' : 'block';
     }
     function initChat() {

@@ -35,6 +35,7 @@ class SecurityHeadersMiddleware:
     # results, and every signed-in surface is private.
     NOINDEX_PREFIXES = (
         "/admin/",
+        "/platform/",
         "/django-admin/",
         "/portal/",
         "/payments/",
@@ -43,6 +44,7 @@ class SecurityHeadersMiddleware:
     )
     NO_STORE_PREFIXES = (
         "/admin/",
+        "/platform/",
         "/django-admin/",
         "/portal/",
         "/payments/",

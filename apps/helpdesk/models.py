@@ -19,6 +19,12 @@ class Ticket(UUIDModel):
         ("pending", "Waiting on you"),
         ("closed", "Closed"),
     ]
+    PRIORITY = [
+        ("low", "Low"),
+        ("normal", "Normal"),
+        ("high", "High"),
+        ("urgent", "Urgent"),
+    ]
 
     isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="tickets")
     requester = models.ForeignKey(
@@ -31,6 +37,7 @@ class Ticket(UUIDModel):
     subject = models.CharField(max_length=160)
     category = models.CharField(max_length=16, choices=CATEGORIES, default="other")
     status = models.CharField(max_length=10, choices=STATUS, default="open", db_index=True)
+    priority = models.CharField(max_length=10, choices=PRIORITY, default="normal")
     assigned_to = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

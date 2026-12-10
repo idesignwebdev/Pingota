@@ -1,0 +1,42 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}SMS providers - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>SMS provider configs</h1><p class="muted">Own-provider credentials per ISP. Keys are only ever shown masked.</p></div></div>
+
+<form method="get" class="platform-filters">
+  <div><label for="q">Search ISP</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+</form>
+
+<section class="card" style="padding:0">
+  <div class="data-card card" style="padding:0; border:0">
+    <table>
+      <thead><tr><th>ISP</th><th>Provider</th><th>Username</th><th>Sender ID</th><th>API key</th><th>Enabled</th><th>Last tested</th><th>Toggle</th></tr></thead>
+      <tbody>
+        {% for config in configs %}
+          <tr>
+            <td><a href="{% url 'platform:isp_detail' config.isp.id %}">{{ config.isp.name }}</a></td>
+            <td class="small">{{ config.get_provider_display }}</td>
+            <td class="small">{{ config.username|default:"—" }}</td>
+            <td class="small">{{ config.sender_id|default:"—" }}</td>
+            <td class="small">{% if config.api_key %}{{ masked }}{% else %}not set{% endif %}</td>
+            <td>{% if config.enabled %}<span class="badge badge--ok">Enabled</span>{% else %}<span class="badge badge--off">Off</span>{% endif %}</td>
+            <td class="small">{% if config.last_tested_at %}{{ config.last_tested_at|date:"d M H:i" }} · {% if config.last_test_ok %}worked{% else %}failed{% endif %}{% else %}Never{% endif %}</td>
+            <td>
+              {% if platform_role == "owner" %}
+              <form method="post" action="{% url 'platform:provider_toggle' config.id %}" data-confirm="{% if config.enabled %}Disable{% else %}Enable{% endif %} the SMS provider for {{ config.isp.name }}?">
+                {% csrf_token %}<button class="btn btn--quiet btn--sm" type="submit">{% if config.enabled %}Disable{% else %}Enable{% endif %}</button>
+              </form>
+              {% else %}<span class="muted small">—</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="small muted">No provider configs yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% include "partials/platform_pagination.html" %}
+<p class="small muted" style="margin-top:16px">Editing usernames or keys stays in Django admin (keys are never form inputs): <a href="/django-admin/addons/smsproviderconfig/">SMS provider configs in Django admin</a></p>
+{% endblock %}

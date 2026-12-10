@@ -1,0 +1,45 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}SMS logs - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>SMS logs</h1><p class="muted">Every outbound SMS across all ISPs. Retrying a failed message queues and charges a new send.</p></div></div>
+
+<form method="get" class="platform-filters">
+  <div><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="ISP, phone, or provider id"></div>
+  <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>{% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div><label for="purpose">Purpose</label><select id="purpose" name="purpose"><option value="">Any</option>{% for p in purposes %}<option value="{{ p }}" {% if purpose == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>
+  <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  <a class="btn btn--quiet btn--sm" href="?{{ querystring }}{% if querystring %}&{% endif %}export=csv">Export CSV</a>
+</form>
+
+<section class="card" style="padding:0">
+  <div class="data-card card" style="padding:0; border:0">
+    <table>
+      <thead><tr><th>ISP</th><th>To</th><th>Purpose</th><th>Parts</th><th>Cost</th><th>Status</th><th>When</th><th>Retry</th></tr></thead>
+      <tbody>
+        {% for log in logs %}
+          <tr>
+            <td>{{ log.isp.name }}</td>
+            <td class="small">{{ log.to }}{% if log.error %}<div class="muted">{{ log.error|truncatechars:70 }}</div>{% endif %}</td>
+            <td class="small">{{ log.purpose }}</td>
+            <td>{{ log.parts }}</td>
+            <td class="num">KES {{ log.cost|floatformat:2 }}</td>
+            <td>{% if log.status == "sent" %}<span class="badge badge--ok">Sent</span>{% elif log.status == "failed" %}<span class="badge badge--danger">Failed</span>{% elif log.status == "refunded" %}<span class="badge badge--info">Refunded</span>{% else %}<span class="badge badge--warn">{{ log.get_status_display }}</span>{% endif %}</td>
+            <td class="small">{{ log.created_at|date:"d M H:i" }}</td>
+            <td>
+              {% if log.status == "failed" and platform_role in "owner finance" %}
+              <form method="post" action="{% url 'platform:sms_log_retry' log.id %}" data-confirm="Queue this SMS to {{ log.to }} again? It will be charged as a new send.">
+                {% csrf_token %}<button class="btn btn--quiet btn--sm" type="submit">Retry send</button>
+              </form>
+              {% else %}<span class="muted small">—</span>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="small muted">No SMS logs match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% include "partials/platform_pagination.html" %}
+<p class="small muted" style="margin-top:16px">Back to <a href="{% url 'platform:sms' %}">SMS pricing and wallets</a></p>
+{% endblock %}

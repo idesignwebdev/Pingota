@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>SMS</h1>
-    <p class="muted">Set the per-part price, comp the add-on, and adjust a tenant wallet with a reason.</p>
+    <p class="muted">Per-part price, tenant SMS add-on, and wallet adjustments. <a href="{% url 'platform:sms_logs' %}">SMS logs</a> · <a href="{% url 'platform:wallets' %}">Wallets and top-ups</a> · <a href="{% url 'platform:providers' %}">Provider configs</a></p>
   </div>
 </div>
 
@@ -12,11 +12,16 @@
   <section class="card card--lead">
     <h2 style="font-size:1.3rem; margin:0 0 8px">Price</h2>
     <p class="small">This is charged per message part. A long message is split before it is priced.</p>
-    <form method="post" action="{% url 'platform:sms_price' %}" class="row" style="gap:12px; align-items:end; flex-wrap:wrap">
+    {% if platform_role in "owner finance" %}
+    <form method="post" action="{% url 'platform:sms_price' %}" class="row" style="gap:12px; align-items:end; flex-wrap:wrap" data-confirm="Change the SMS price for every ISP?">
       {% csrf_token %}
       <div>
         <label for="price">KES per part</label>
         <input id="price" name="price" type="number" min="0.01" step="0.01" value="{{ addon.price }}" required>
+      </div>
+      <div>
+        <label for="sms-price-reason">Reason</label>
+        <input id="sms-price-reason" name="reason" type="text" minlength="5" required placeholder="Why is the price changing?">
       </div>
       <label class="check" style="margin-bottom:10px">
         <input type="checkbox" name="active" {% if addon.active %}checked{% endif %}>
@@ -24,6 +29,9 @@
       </label>
       <div><button class="btn btn--primary" type="submit">Save price</button></div>
     </form>
+    {% else %}
+    <p class="small">KES {{ addon.price|floatformat:2 }} per part. Price changes are for finance and owners.</p>
+    {% endif %}
   </section>
   <aside class="card">
     <div class="small muted">Tenants using SMS</div>
@@ -55,8 +63,10 @@
               {% if row.wallet %}KES {{ row.wallet.balance|floatformat:2 }}{% else %}<span class="small muted">No wallet</span>{% endif %}
             </td>
             <td>
-              <form method="post" action="{% url 'platform:sms_tenant_action' row.isp.id %}" class="stack-8">
+              {% if platform_role in "owner finance" %}
+              <form method="post" action="{% url 'platform:sms_tenant_action' row.isp.id %}" class="stack-8" data-confirm="Change the SMS add-on for {{ row.isp.name }}?">
                 {% csrf_token %}
+                <input name="reason" type="text" minlength="5" maxlength="200" placeholder="Reason" required aria-label="Reason">
                 {% if row.is_current %}
                   <button class="btn btn--quiet btn--sm" name="action" value="disable" type="submit">Disable</button>
                 {% else %}
@@ -64,14 +74,17 @@
                   <button class="btn btn--quiet btn--sm" name="action" value="comp" type="submit">Comp</button>
                 {% endif %}
               </form>
+              {% else %}<span class="muted small">—</span>{% endif %}
             </td>
             <td>
-              <form method="post" action="{% url 'platform:sms_wallet_adjust' row.isp.id %}" class="stack-8">
+              {% if platform_role in "owner finance" %}
+              <form method="post" action="{% url 'platform:sms_wallet_adjust' row.isp.id %}" class="stack-8" data-confirm="Adjust the wallet for {{ row.isp.name }}?">
                 {% csrf_token %}
-                <input name="amount" type="number" step="0.01" placeholder="250 or -50" required style="max-width:130px">
-                <input name="reason" type="text" maxlength="200" placeholder="Reason" required>
+                <input name="amount" type="number" step="0.01" placeholder="250 or -50" required style="max-width:130px" aria-label="Amount">
+                <input name="reason" type="text" minlength="5" maxlength="200" placeholder="Reason" required aria-label="Reason">
                 <button class="btn btn--quiet btn--sm" type="submit">Apply</button>
               </form>
+              {% else %}<span class="muted small">—</span>{% endif %}
             </td>
           </tr>
         {% empty %}

@@ -1,0 +1,159 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}{{ isp.name }} - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div>
+    <a class="small" href="{% url 'platform:isps' %}">All ISPs</a>
+    <h1 style="margin-top:8px">{{ isp.name }}</h1>
+    <p class="muted">
+      {{ isp.slug }} · {{ isp.plan_label }} ·
+      {% if isp.status == "suspended" %}Suspended{% else %}Active{% endif %}
+      {% if isp.trial_ends_at %}· trial ends {{ isp.trial_ends_at|date:"d M Y" }}{% endif %}
+      {% if isp.plan_ends_at %}· plan ends {{ isp.plan_ends_at|date:"d M Y" }}{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <div class="small muted">Plan revenue</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">KES {{ isp.revenue|floatformat:2 }}</div>
+    <p class="small" style="margin:8px 0 0">Guest-pass revenue KES {{ guest_revenue|floatformat:2 }} · {{ isp.customer_count }} customers · {{ isp.router_count }} routers · {{ package_count }} packages · {{ voucher_unused }} unused vouchers</p>
+  </section>
+  <aside class="card">
+    <div class="small muted">SMS wallet</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">{% if wallet %}KES {{ wallet.balance|floatformat:2 }}{% else %}—{% endif %}</div>
+    <p class="small" style="margin:8px 0 0">{% if wallet and wallet.is_low %}Below the KES {{ wallet.low_balance_threshold|floatformat:2 }} warning line.{% elif wallet %}Healthy balance.{% else %}No wallet yet.{% endif %}</p>
+  </aside>
+</div>
+
+<div class="grid-lead" style="margin-top:24px">
+  <div class="stack-16">
+    <section class="card">
+      <h2 style="font-size:1.3rem; margin:0 0 12px">Add-ons</h2>
+      <div class="stack-8 small">
+        {% for row in addons_rows %}
+          <div class="row-between"><span>{{ row.addon.name }}{% if row.comped %} · comped{% endif %}<br><span class="muted">{{ row.get_mode_display }}{% if row.expires_at %} · expires {{ row.expires_at|date:"d M Y" }}{% endif %}</span></span>
+          {% if row.is_current %}<span class="badge badge--ok">Active</span>{% else %}<span class="badge badge--off">{{ row.get_status_display }}</span>{% endif %}</div>
+        {% empty %}
+          <p class="muted">No add-ons enabled for this ISP.</p>
+        {% endfor %}
+      </div>
+      {% if platform_role in "owner finance" %}
+      <form method="post" action="{% url 'platform:isp_addon_action' isp.id %}" class="platform-filters" style="margin:16px 0 0" data-confirm="Change an add-on for {{ isp.name }}?">
+        {% csrf_token %}
+        <div><label for="addon_id">Add-on</label>
+          <select id="addon_id" name="addon_id" required>{% for addon in all_addons %}<option value="{{ addon.id }}">{{ addon.name }}</option>{% endfor %}</select></div>
+        <div><label for="addon-action">Action</label>
+          <select id="addon-action" name="action"><option value="enable">Enable</option><option value="comp">Comp</option><option value="disable">Disable</option></select></div>
+        <div><label for="addon-reason">Reason</label><input id="addon-reason" name="reason" type="text" minlength="5" required placeholder="Why is this changing?"></div>
+        <button class="btn btn--secondary btn--sm" type="submit">Apply add-on change</button>
+      </form>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2 style="font-size:1.3rem; margin:0 0 12px">Routers</h2>
+      <div class="stack-8 small">
+        {% for router in routers %}
+          <div class="row-between"><span>{{ router.name }}<br><span class="muted">{{ router.tunnel_address|default:"no tunnel yet" }} · last seen {% if router.last_seen_at %}{{ router.last_seen_at|timesince }} ago{% else %}never{% endif %}</span></span><span class="badge {{ router.health_badge_class }}">{{ router.health_label }}</span></div>
+        {% empty %}
+          <p class="muted">No routers yet.</p>
+        {% endfor %}
+      </div>
+      <p class="small" style="margin:12px 0 0">Regenerate credentials: <a href="/django-admin/tenants/router/">routers in Django admin</a></p>
+    </section>
+
+    <section class="card">
+      <h2 style="font-size:1.3rem; margin:0 0 12px">Payment connections</h2>
+      <dl class="kv">
+        <dt>Paystack</dt><dd>{% if paystack_state.exists %}{{ paystack_state.public_key|default:"no public key" }} · secret {{ paystack_state.secret }}{% if paystack_state.subaccount %} · {{ paystack_state.subaccount }}{% endif %} · {% if paystack_state.enabled %}enabled{% else %}off{% endif %}{% else %}Not set up{% endif %}</dd>
+        <dt>M-Pesa</dt><dd>{% if mpesa_state.exists %}shortcode {{ mpesa_state.shortcode }} · secret {{ mpesa_state.secret }} · passkey {{ mpesa_state.passkey }} · {% if mpesa_state.enabled %}enabled{% else %}off{% endif %}{% else %}Not set up{% endif %}</dd>
+      </dl>
+      <p class="small" style="margin:12px 0 0">Keys are never shown or edited here. <a href="/django-admin/tenants/paystackconfig/">Paystack in Django admin</a> · <a href="/django-admin/tenants/mpesaconfig/">M-Pesa in Django admin</a></p>
+    </section>
+
+    <section class="card">
+      <h2 style="font-size:1.3rem; margin:0 0 12px">Recent activity</h2>
+      <div class="stack-8 small">
+        {% for entry in recent_audit %}
+          <div class="row-between"><span><strong>{{ entry.action }}</strong> {{ entry.target }}<br><span class="muted">{{ entry.detail|truncatechars:90 }}</span></span><span class="muted">{{ entry.created_at|date:"d M H:i" }}</span></div>
+        {% empty %}<p class="muted">No recorded activity yet.</p>{% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <aside class="stack-16">
+    <section class="card">
+      <h3 style="margin-bottom:12px">Actions</h3>
+      {% if platform_role == "owner" %}
+      <form method="post" action="{% url 'platform:isp_suspend' isp.id %}" class="stack-8" data-confirm="{% if isp.status == 'suspended' %}Unsuspend{% else %}Suspend{% endif %} {{ isp.name }}?">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="{% if isp.status == 'suspended' %}unsuspend{% else %}suspend{% endif %}">
+        <label for="suspend-reason">Reason</label>
+        <input id="suspend-reason" name="reason" type="text" minlength="5" required placeholder="Why is this changing?">
+        <button class="btn {% if isp.status == 'suspended' %}btn--primary{% else %}btn--danger{% endif %} btn--sm btn--block" type="submit">{% if isp.status == "suspended" %}Unsuspend ISP{% else %}Suspend ISP{% endif %}</button>
+      </form>
+      <form method="post" action="{% url 'platform:isp_password_reset' isp.id %}" class="stack-8" style="margin-top:16px">
+        {% csrf_token %}
+        <label for="reset-user">Password reset for</label>
+        <select id="reset-user" name="user_id">
+          <option value="">Owner login</option>
+          {% for member in members %}<option value="{{ member.user.id }}">{{ member.user.username }} ({{ member.get_role_display }})</option>{% endfor %}
+        </select>
+        <label for="reset-reason">Reason</label>
+        <input id="reset-reason" name="reason" type="text" minlength="5" required placeholder="Why is a reset needed?">
+        <button class="btn btn--secondary btn--sm btn--block" type="submit">Send password reset</button>
+      </form>
+      {% endif %}
+
+      {% if platform_role in "owner finance" %}
+      <form method="post" action="{% url 'platform:isp_wallet_adjust' isp.id %}" class="stack-8" style="margin-top:16px" data-confirm="Adjust the SMS wallet for {{ isp.name }}?">
+        {% csrf_token %}
+        <label for="wallet-amount">Wallet adjustment (KES)</label>
+        <input id="wallet-amount" name="amount" type="number" step="0.01" placeholder="250 or -50" required>
+        <label for="wallet-reason">Reason</label>
+        <input id="wallet-reason" name="reason" type="text" minlength="5" required placeholder="Why is money moving?">
+        <button class="btn btn--secondary btn--sm btn--block" type="submit">Adjust wallet</button>
+      </form>
+      {% endif %}
+
+      <form method="post" action="{% url 'platform:isp_view_as' isp.id %}" class="stack-8" style="margin-top:16px">
+        {% csrf_token %}
+        <label for="view-reason">View as ISP — reason</label>
+        <input id="view-reason" name="reason" type="text" minlength="5" required placeholder="What do you need to check?">
+        <button class="btn btn--quiet btn--sm btn--block" type="submit">Open read-only panel</button>
+        <p class="help">Read-only for 30 minutes, audited. Secrets stay hidden and customer phone numbers stay masked.</p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-bottom:8px">Team</h3>
+      <div class="stack-8 small">
+        {% for member in members %}
+          <div class="row-between"><span>{{ member.user.username }}<br><span class="muted">{{ member.user.email|default:"no email" }}</span></span><span class="badge badge--info">{{ member.get_role_display }}</span></div>
+        {% empty %}<p class="muted">No logins yet.</p>{% endfor %}
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-bottom:8px">Support tickets</h3>
+      <div class="stack-8 small">
+        {% for ticket in tickets %}
+          <div><a href="{% url 'platform:support_ticket' ticket.id %}">{{ ticket.subject|truncatechars:56 }}</a><br><span class="muted">{{ ticket.get_status_display }} · {{ ticket.updated_at|timesince }} ago</span></div>
+        {% empty %}<p class="muted">No tickets yet.</p>{% endfor %}
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-bottom:8px">Last payments</h3>
+      <div class="stack-8 small">
+        {% for payment in plan_payments %}
+          <div class="row-between"><span>{{ payment.reference }}<br><span class="muted">{{ payment.plan.name }} · {{ payment.get_status_display }}</span></span><span>KES {{ payment.amount|floatformat:2 }}</span></div>
+        {% empty %}<p class="muted">No plan payments yet.</p>{% endfor %}
+      </div>
+      <p class="small" style="margin:12px 0 0"><a href="{% url 'platform:payments' %}">All payments</a> · <a href="/django-admin/tenants/isp/{{ isp.id }}/change/">Edit ISP in Django admin</a></p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

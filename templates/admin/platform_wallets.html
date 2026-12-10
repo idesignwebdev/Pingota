@@ -1,0 +1,93 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Wallets - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>Wallets and top-ups</h1><p class="muted">SMS balances, every transaction, and M-Pesa top-ups.</p></div></div>
+
+<form method="get" class="platform-filters">
+  <div><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="ISP, reference, or reason"></div>
+  <div><label for="type">Transaction type</label><select id="type" name="type"><option value="">Any</option>{% for value, label in types %}<option value="{{ value }}" {% if txn_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  <a class="btn btn--quiet btn--sm" href="?{{ querystring }}{% if querystring %}&{% endif %}export=csv">Export transactions CSV</a>
+</form>
+
+<section class="card">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Wallets</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>ISP</th><th class="num">Balance KES</th><th>Low warning at</th><th>State</th></tr></thead>
+      <tbody>
+        {% for wallet in wallets %}
+          <tr>
+            <td><a href="{% url 'platform:isp_detail' wallet.isp.id %}">{{ wallet.isp.name }}</a></td>
+            <td class="num">{{ wallet.balance|floatformat:2 }}</td>
+            <td>{{ wallet.low_balance_threshold|floatformat:2 }}</td>
+            <td>{% if wallet.is_low %}<span class="badge badge--warn">Low</span>{% else %}<span class="badge badge--ok">Healthy</span>{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="small muted">No wallets match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Wallet transactions</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>ISP</th><th>Type</th><th class="num">Amount</th><th class="num">Balance after</th><th>Reference</th><th>Reason</th><th>When</th></tr></thead>
+      <tbody>
+        {% for txn in transactions %}
+          <tr>
+            <td>{{ txn.isp.name }}</td>
+            <td class="small">{{ txn.get_type_display }}</td>
+            <td class="num">{{ txn.amount|floatformat:2 }}</td>
+            <td class="num">{{ txn.balance_after|floatformat:2 }}</td>
+            <td class="mono small">{{ txn.reference }}</td>
+            <td class="small">{{ txn.reason|truncatechars:60 }}</td>
+            <td class="small">{{ txn.created_at|date:"d M H:i" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="small muted">No transactions match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/platform_pagination.html" %}
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">M-Pesa top-ups</h2>
+  <form method="get" class="platform-filters">
+    <div><label for="topup_status">Top-up status</label><select id="topup_status" name="topup_status"><option value="">Any</option>{% for value, label in topup_statuses %}<option value="{{ value }}" {% if topup_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn--secondary btn--sm" type="submit">Filter top-ups</button>
+  </form>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>ISP</th><th>Reference</th><th class="num">Amount</th><th>Status</th><th>M-Pesa receipt</th><th>When</th></tr></thead>
+      <tbody>
+        {% for topup in topups %}
+          <tr>
+            <td>{{ topup.isp.name }}</td>
+            <td class="mono small">{{ topup.reference }}</td>
+            <td class="num">{{ topup.amount|floatformat:2 }}</td>
+            <td class="small">{{ topup.get_status_display }}</td>
+            <td class="mono small">{{ topup.mpesa_receipt|default:"—" }}</td>
+            <td class="small">{{ topup.created_at|date:"d M H:i" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="small muted">No top-ups match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if topups.has_other_pages %}
+  <nav class="platform-pagination" aria-label="Top-up pages">
+    {% if topups.has_previous %}<a href="?{{ querystring }}{% if querystring %}&{% endif %}topup_page={{ topups.previous_page_number }}">Previous top-ups</a>{% endif %}
+    <span class="muted">Page {{ topups.number }} of {{ topups.paginator.num_pages }}</span>
+    {% if topups.has_next %}<a href="?{{ querystring }}{% if querystring %}&{% endif %}topup_page={{ topups.next_page_number }}">Next top-ups</a>{% endif %}
+  </nav>
+  {% endif %}
+  <p class="small muted" style="margin-top:16px">Edge cases: <a href="/django-admin/addons/wallet/">Wallets</a> · <a href="/django-admin/addons/wallettransaction/">Wallet transactions</a> · <a href="/django-admin/addons/smstopup/">SMS top-ups in Django admin</a></p>
+</section>
+{% endblock %}

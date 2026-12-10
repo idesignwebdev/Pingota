@@ -1,0 +1,58 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}ISPs - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div>
+    <h1>ISPs</h1>
+    <p class="muted">Every tenant on Pingota, with plan, size, and revenue.</p>
+  </div>
+</div>
+
+<form method="get" class="platform-filters">
+  <div>
+    <label for="q">Search</label>
+    <input id="q" name="q" type="search" value="{{ q }}" placeholder="Name, slug, or phone">
+  </div>
+  <div>
+    <label for="status">Status</label>
+    <select id="status" name="status">
+      <option value="">Any status</option>
+      {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="plan">Plan</label>
+    <select id="plan" name="plan">
+      <option value="">Any plan</option>
+      {% for plan in plans %}<option value="{{ plan.code }}" {% if plan_filter == plan.code %}selected{% endif %}>{{ plan.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  <a class="btn btn--quiet btn--sm" href="?{{ querystring }}{% if querystring %}&{% endif %}export=csv">Export CSV</a>
+</form>
+
+<section class="card" style="padding:0">
+  <div class="data-card card" style="padding:0; border:0">
+    <table>
+      <thead><tr><th>ISP</th><th>Plan</th><th>Status</th><th>Routers</th><th>Customers</th><th class="num">Revenue KES</th><th>Joined</th></tr></thead>
+      <tbody>
+        {% for isp in isps %}
+          <tr>
+            <td><a href="{% url 'platform:isp_detail' isp.id %}"><strong>{{ isp.name }}</strong></a><div class="small muted">{{ isp.slug }}{% if isp.service_suspended %} · service suspended{% endif %}</div></td>
+            <td>{{ isp.plan_label }}</td>
+            <td>{% if isp.status == "suspended" %}<span class="badge badge--danger">Suspended</span>{% else %}<span class="badge badge--ok">Active</span>{% endif %}</td>
+            <td>{{ isp.router_count }}</td>
+            <td>{{ isp.customer_count }}</td>
+            <td class="num">{{ isp.revenue|floatformat:2 }}</td>
+            <td class="small">{{ isp.created_at|date:"d M Y" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="small muted">No ISPs match this filter.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% include "partials/platform_pagination.html" %}
+<p class="small muted" style="margin-top:16px">Edge cases: <a href="/django-admin/tenants/isp/">ISPs in Django admin</a></p>
+{% endblock %}

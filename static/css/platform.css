@@ -1,0 +1,91 @@
+/* Platform console shell: warm charcoal sidebar, project orange, cream content.
+   Reuses app.css tokens/classes (--orange, --cream, --line, .btn, .card, .badge). */
+
+.platform-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.platform-sidebar {
+  background: #26221c; /* warm charcoal */
+  color: var(--cream);
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.platform-sidebar .logo {
+  color: var(--cream);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.05rem;
+  padding: 4px 8px 16px;
+}
+
+.platform-sidebar .logo:hover { text-decoration: none; }
+
+.platform-nav { display: flex; flex-direction: column; gap: 2px; }
+
+.platform-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgba(251, 246, 236, 0.85);
+  padding: 9px 12px;
+  border-radius: var(--radius-control);
+  font-size: 0.95rem;
+}
+
+.platform-nav a:hover { background: rgba(251, 246, 236, 0.08); text-decoration: none; color: var(--cream); }
+
+.platform-nav a[aria-current="page"] {
+  background: var(--orange);
+  color: #26221c;
+  font-weight: 600;
+}
+
+.platform-nav a[aria-current="page"] .platform-badge { background: #26221c; color: var(--orange); }
+
+.platform-badge {
+  background: var(--orange);
+  color: #26221c;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: var(--radius-pill);
+}
+
+.platform-sidebar__foot { margin-top: auto; padding-top: 16px; border-top: 1px solid rgba(251, 246, 236, 0.16); }
+
+.platform-sidebar__foot .small { color: rgba(251, 246, 236, 0.76); }
+
+.platform-main { padding: 24px 28px 48px; min-width: 0; }
+
+.platform-main .wrap { max-width: 1240px; padding: 0; }
+
+.platform-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-bottom: 16px; }
+
+.platform-grid-3 { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+
+.platform-thread { max-height: 480px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-card); padding: 16px; background: var(--cream); }
+
+.platform-pagination { display: flex; gap: 12px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+
+.platform-pagination a, .platform-pagination span { font-size: 0.9rem; }
+
+@media (max-width: 900px) {
+  .platform-shell { grid-template-columns: 1fr; }
+  .platform-sidebar { position: static; height: auto; }
+  .platform-nav { flex-direction: row; flex-wrap: wrap; }
+  .platform-main { padding: 16px; }
+  .platform-grid-3 { grid-template-columns: 1fr; }
+  .platform-sidebar__foot { margin-top: 12px; }
+}

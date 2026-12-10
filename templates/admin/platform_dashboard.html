@@ -1,0 +1,69 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Dashboard - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div>
+    <h1>Platform dashboard</h1>
+    <p class="muted">Support load, ISP growth, revenue, and what needs attention today.</p>
+  </div>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <div class="small muted">Open tickets</div>
+    <div style="font-family:var(--font-display); font-size:2.6rem; line-height:1.1">{{ open_tickets }}</div>
+    <p class="small" style="margin:8px 0 0">
+      <a href="{% url 'platform:support' %}?status=open&unread=1">Open inbox</a>
+      · {{ pending_tickets }} waiting on ISP · {{ unread_tickets }} unreplied
+    </p>
+    <p class="small" style="margin:12px 0 0">
+      Waiting over 24 hours: <strong>{{ waiting_24h_count }}</strong><br>
+      Average first response: <strong>{% if avg_first_response is not None %}{{ avg_first_response }} hours{% else %}no data yet{% endif %}</strong>
+    </p>
+  </section>
+  <aside class="card">
+    <div class="small muted">Plan revenue, last 30 days</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">KES {{ revenue_30d|floatformat:2 }}</div>
+    <p class="small" style="margin:8px 0 0">Total plan revenue KES {{ revenue_total|floatformat:2 }} · <a href="{% url 'platform:payments' %}">Payments</a></p>
+  </aside>
+  <aside class="card">
+    <div class="small muted">New ISPs, last 30 days</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">{{ new_isps_30d }}</div>
+    <p class="small" style="margin:8px 0 0">
+      {% for isp in new_isps %}<a href="{% url 'platform:isp_detail' isp.id %}">{{ isp.name }}</a> · {% empty %}None yet{% endfor %}
+    </p>
+  </aside>
+</div>
+
+<div class="grid-lead" style="margin-top:24px">
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Things needing attention</h2>
+    <div class="stack-8 small">
+      <div class="row-between"><span>Tickets waiting over 24 hours</span><strong>{{ waiting_24h_count }}</strong></div>
+      <div class="row-between"><span>Low SMS wallets</span><strong>{{ attention.low_wallets|length }}</strong></div>
+      <div class="row-between"><span>Failed SMS, last 24 hours</span><strong>{{ attention.failed_sms_24h }}</strong></div>
+      <div class="row-between"><span>Routers in error</span><strong>{{ attention.offline_routers }}</strong></div>
+      <div class="row-between"><span>Failed plan payments, last 24 hours</span><strong>{{ attention.failed_plan_payments_24h }}</strong></div>
+      <div class="row-between"><span>Pending signups</span><strong>{{ attention.pending_signups }}</strong></div>
+      <div class="row-between"><span>New website enquiries</span><strong>{{ attention.new_enquiries }}</strong></div>
+      <div class="row-between"><span>Unprocessed payment webhooks</span><strong>{{ attention.unprocessed_webhooks }}</strong></div>
+      <div class="row-between"><span>Suspended ISPs</span><strong>{{ attention.suspended_isps }}</strong></div>
+    </div>
+    <p class="small" style="margin:16px 0 0"><a href="{% url 'platform:health' %}">Open platform health</a></p>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Waiting longest</h2>
+    <div class="stack-8">
+      {% for ticket in waiting_24h %}
+        <div class="row-between small">
+          <span><a href="{% url 'platform:support_ticket' ticket.id %}">{{ ticket.subject|truncatechars:48 }}</a><br><span class="muted">{{ ticket.isp.name }} · {{ ticket.updated_at|timesince }} ago</span></span>
+          {% if ticket.priority != "normal" %}<span class="badge badge--warn">{{ ticket.get_priority_display }}</span>{% endif %}
+        </div>
+      {% empty %}
+        <p class="small muted">No ticket has been waiting over 24 hours.</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -213,13 +213,16 @@ class PanelLoginView(LoginView):
     def get_success_url(self) -> str:
         user = self.request.user
         membership = getattr(user, "membership", None)
-        if user.is_superuser and membership is None:
-            # Keep a deep link into Django admin, but never send the owner to
-            # the tenant panel where they have no network.
-            requested = self.get_redirect_url()
-            if requested and requested.startswith("/django-admin/"):
-                return requested
-            return "/django-admin/"
+        if membership is None:
+            # Platform staff land on the platform console. A deep link into
+            # Django admin is still honoured for model-level edge cases.
+            from apps.web.platform_views import platform_role
+
+            if platform_role(user):
+                requested = self.get_redirect_url()
+                if requested and requested.startswith("/django-admin/"):
+                    return requested
+                return "/platform/"
         return super().get_success_url()
 
 

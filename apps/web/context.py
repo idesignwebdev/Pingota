@@ -25,6 +25,25 @@ def branding(request):
         except Exception:  # noqa: BLE001 - a badge must not break every page
             log.warning("help badge count failed", exc_info=True)
             help_unread_count = 0
+    platform_unread_count = 0
+    platform_role = ""
+    if membership is None and getattr(user, "is_authenticated", False):
+        try:
+            from apps.web.platform_views import platform_role as _role
+
+            platform_role = _role(user)
+            if platform_role:
+                from apps.helpdesk.models import Ticket
+
+                platform_unread_count = sum(
+                    ticket.platform_unread
+                    for ticket in Ticket.objects.filter(status__in=["open", "pending"])
+                    .only("id", "last_viewed_by_platform_at")[:200]
+                )
+        except Exception:  # noqa: BLE001 - a badge must not break every page
+            log.warning("platform badge count failed", exc_info=True)
+            platform_unread_count = 0
+            platform_role = ""
     support_view = getattr(request, "support_view", None)
     return {
         "brand_name": "Pingota",
@@ -36,4 +55,6 @@ def branding(request):
         "help_unread_count": help_unread_count,
         "support_view": support_view,
         "support_view_can_see_phones": bool(support_view and support_view.get("can_see_phones")),
+        "platform_unread_count": platform_unread_count,
+        "platform_role": platform_role,
     }

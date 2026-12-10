@@ -1,0 +1,116 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Users - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>Users and roles</h1><p class="muted">Platform staff, ISP owners and staff, and signup requests.</p></div></div>
+
+<section class="card">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Platform staff</h2>
+  <p class="small">Roles: owner (everything), finance (money), support (tickets and reads). Superusers are always owners.</p>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>User</th><th>Role</th><th>Active</th>{% if platform_role == "owner" %}<th>Change role</th><th>Access</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for user in staff %}
+          <tr>
+            <td><strong>{{ user.username }}</strong><div class="small muted">{{ user.email|default:"no email" }}{% if user.is_superuser %} · superuser{% endif %}</div></td>
+            <td><span class="badge badge--info">{{ user.platform_label }}</span></td>
+            <td class="small">{% if user.is_active %}Active{% else %}Deactivated{% endif %}</td>
+            {% if platform_role == "owner" %}
+            <td>
+              <form method="post" action="{% url 'platform:user_role' user.id %}" class="row" style="gap:6px; flex-wrap:wrap">
+                {% csrf_token %}
+                <select name="role" aria-label="Platform role for {{ user.username }}">
+                  <option value="owner" {% if user.platform_label == "owner" %}selected{% endif %}>Owner</option>
+                  <option value="finance" {% if user.platform_label == "finance" %}selected{% endif %}>Finance</option>
+                  <option value="support" {% if user.platform_label == "support" %}selected{% endif %}>Support</option>
+                  <option value="" {% if not user.platform_label or user.platform_label == "No access" %}selected{% endif %}>No console access</option>
+                </select>
+                <input name="reason" type="text" minlength="5" required placeholder="Reason" style="max-width:150px" aria-label="Reason">
+                <button class="btn btn--quiet btn--sm" type="submit">Set role</button>
+              </form>
+            </td>
+            <td>
+              <form method="post" action="{% url 'platform:user_active' user.id %}" data-confirm="{% if user.is_active %}Deactivate{% else %}Reactivate{% endif %} {{ user.username }}?">
+                {% csrf_token %}
+                <input name="reason" type="text" minlength="5" required placeholder="Reason" style="max-width:150px" aria-label="Reason">
+                <button class="btn btn--quiet btn--sm" type="submit">{% if user.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="small muted">No platform staff yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin:12px 0 0">Creating a login stays in <a href="/django-admin/auth/user/">Django admin</a>; assign its console role here afterwards.</p>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">ISP owners and staff</h2>
+  <form method="get" class="platform-filters">
+    <div><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="Username, email, or ISP"></div>
+    <div><label for="tenant">ISP</label><select id="tenant" name="tenant"><option value="">Every ISP</option>{% for tenant in tenants %}<option value="{{ tenant.slug }}" {% if tenant_slug == tenant.slug %}selected{% endif %}>{{ tenant.name }}</option>{% endfor %}</select></div>
+    <div><label for="role">Role</label><select id="role" name="role"><option value="">Any</option>{% for value, label in member_roles %}<option value="{{ value }}" {% if member_role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  </form>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>User</th><th>ISP</th><th>Role</th><th>Active</th>{% if platform_role == "owner" %}<th>Reset password</th><th>Access</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for member in members %}
+          <tr>
+            <td><strong>{{ member.user.username }}</strong><div class="small muted">{{ member.user.email|default:"no email" }}</div></td>
+            <td><a href="{% url 'platform:isp_detail' member.isp.id %}">{{ member.isp.name }}</a></td>
+            <td class="small">{{ member.get_role_display }}</td>
+            <td class="small">{% if member.user.is_active %}Active{% else %}Deactivated{% endif %}</td>
+            {% if platform_role == "owner" %}
+            <td>
+              <form method="post" action="{% url 'platform:user_password_reset' member.user.id %}" class="row" style="gap:6px; flex-wrap:wrap">
+                {% csrf_token %}
+                <input name="reason" type="text" minlength="5" required placeholder="Reason" style="max-width:150px" aria-label="Reason">
+                <button class="btn btn--quiet btn--sm" type="submit">Send reset</button>
+              </form>
+            </td>
+            <td>
+              <form method="post" action="{% url 'platform:user_active' member.user.id %}" data-confirm="{% if member.user.is_active %}Deactivate{% else %}Reactivate{% endif %} {{ member.user.username }}?">
+                {% csrf_token %}
+                <input name="reason" type="text" minlength="5" required placeholder="Reason" style="max-width:150px" aria-label="Reason">
+                <button class="btn btn--quiet btn--sm" type="submit">{% if member.user.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="small muted">No ISP users match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/platform_pagination.html" %}
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Signup requests</h2>
+  <form method="get" class="platform-filters">
+    <div><label for="signup_status">Status</label>
+      <select id="signup_status" name="signup_status">{% for value, label in signup_statuses %}<option value="{{ value }}" {% if signup_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn--secondary btn--sm" type="submit">Filter signups</button>
+  </form>
+  <div class="stack-8 small">
+    {% for signup in signups %}
+      <div class="row-between" style="align-items:start">
+        <span><strong>{{ signup.business_name }}</strong> · {{ signup.email }} · {{ signup.phone }}{% if signup.county %} · {{ signup.county }}{% endif %}<br><span class="muted">{{ signup.routers }} router{{ signup.routers|pluralize }} · {{ signup.get_status_display }} · {{ signup.created_at|date:"d M Y" }}{% if signup.note %} · {{ signup.note }}{% endif %}</span></span>
+        {% if signup.status == "pending" and platform_role == "owner" %}
+        <form method="post" action="{% url 'platform:signup_approve' signup.id %}" class="row" style="gap:6px" data-confirm="Approve {{ signup.business_name }} and create its ISP account?">
+          {% csrf_token %}
+          <input name="reason" type="text" minlength="5" required placeholder="Reason" style="max-width:150px" aria-label="Reason">
+          <button class="btn btn--secondary btn--sm" type="submit">Approve signup</button>
+        </form>
+        {% endif %}
+      </div>
+    {% empty %}<p class="muted">No signup requests with this status.</p>{% endfor %}
+  </div>
+</section>
+{% endblock %}

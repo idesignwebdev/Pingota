@@ -1,0 +1,33 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Quick-help feedback - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>Quick-help feedback</h1><p class="muted">{{ up_count }} helpful · {{ down_count }} not helpful. <a href="{% url 'platform:ai' %}">Back to quick help</a></p></div></div>
+
+<form method="get" class="platform-filters">
+  <div><label for="rating">Rating</label>
+    <select id="rating" name="rating">
+      <option value="">Any rating</option>
+      <option value="up" {% if rating == "up" %}selected{% endif %}>Helpful</option>
+      <option value="down" {% if rating == "down" %}selected{% endif %}>Not helpful</option>
+    </select></div>
+  <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+</form>
+
+<section class="card">
+  <div class="stack-16">
+    {% for item in feedback %}
+      <article>
+        <div class="row-between">
+          <span><span class="badge {% if item.rating == 'up' %}badge--ok{% else %}badge--warn{% endif %}">{{ item.get_rating_display }}</span>
+          <span class="small muted"> {{ item.message.conversation.isp.name }} · {{ item.created_at|date:"d M H:i" }}</span></span>
+          <a class="small" href="{% url 'platform:ai_conversation' item.message.conversation.id %}">Open conversation</a>
+        </div>
+        <p class="small" style="margin:8px 0 0">{{ item.message.body|truncatechars:320 }}</p>
+      </article>
+    {% empty %}
+      <p class="small muted">No feedback matches.</p>
+    {% endfor %}
+  </div>
+</section>
+{% include "partials/platform_pagination.html" %}
+{% endblock %}

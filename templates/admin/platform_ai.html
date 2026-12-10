@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Quick help</h1>
-    <p class="muted">Turn the assistant on or off, and set each tenant's daily token budget and retention.</p>
+    <p class="muted">Turn the assistant on or off, and set each tenant's daily token budget and retention. <a href="{% url 'platform:ai_conversations' %}">Conversations</a> · <a href="{% url 'platform:ai_feedback' %}">Feedback</a></p>
   </div>
 </div>
 
@@ -18,13 +18,15 @@
       Turning this off closes quick help for every network immediately, even where a tenant is enabled.
       The endpoint key and URL stay in the server environment.
     </p>
-    <form method="post" action="{% url 'platform:ai_global' %}" style="margin-top:12px">
+    {% if platform_role == "owner" %}
+    <form method="post" action="{% url 'platform:ai_global' %}" style="margin-top:12px" data-confirm="{% if global_enabled %}Turn quick help off for every ISP?{% else %}Turn quick help back on?{% endif %}">
       {% csrf_token %}
       <input type="hidden" name="enabled" value="{% if global_enabled %}{% else %}on{% endif %}">
       <button class="btn {% if global_enabled %}btn--danger{% else %}btn--primary{% endif %}" type="submit">
         {% if global_enabled %}Turn quick help off{% else %}Turn quick help on{% endif %}
       </button>
     </form>
+    {% endif %}
   </section>
   <aside class="card">
     <div class="small muted">Tokens used today</div>
@@ -67,22 +69,24 @@
               <div class="small muted">{{ row.isp.slug }}</div>
             </td>
             <td>
-              <form method="post" action="{% url 'platform:ai_tenant_toggle' row.isp.id %}" class="stack-8">
+              {% if row.enabled %}<span class="badge badge--ok">On</span>{% else %}<span class="badge badge--off">Off</span>{% endif %}
+              {% if platform_role == "owner" %}
+              <form method="post" action="{% url 'platform:ai_tenant_toggle' row.isp.id %}" class="stack-8" data-confirm="{% if row.enabled %}Turn quick help off for {{ row.isp.name }}?{% else %}Turn quick help on for {{ row.isp.name }}?{% endif %}">
                 {% csrf_token %}
                 <input type="hidden" name="enabled" value="{% if row.enabled %}{% else %}on{% endif %}">
                 {% if row.enabled %}
-                  <span class="badge badge--ok">On</span>
                   <button class="btn btn--quiet btn--sm" type="submit">Disable</button>
                 {% else %}
-                  <span class="badge badge--off">Off</span>
                   <button class="btn btn--secondary btn--sm" type="submit">Enable</button>
                 {% endif %}
               </form>
+              {% endif %}
             </td>
             <td>{{ row.tokens }}</td>
             <td>{{ row.tool_calls }}</td>
             <td colspan="3">
-              <form method="post" action="{% url 'platform:ai_policy_save' row.isp.id %}" class="row" style="gap:8px; flex-wrap:wrap; align-items:end">
+              {% if platform_role == "owner" %}
+              <form method="post" action="{% url 'platform:ai_policy_save' row.isp.id %}" class="row" style="gap:8px; flex-wrap:wrap; align-items:end" data-confirm="Save quick-help limits for {{ row.isp.name }}?">
                 {% csrf_token %}
                 <div>
                   <label class="small" for="budget-{{ row.isp.id }}">Budget</label>
@@ -96,6 +100,7 @@
                 </div>
                 <button class="btn btn--quiet btn--sm" type="submit">Save limits</button>
               </form>
+              {% else %}<span class="small muted">Budget {{ row.budget|default:"default" }} · retention {{ row.retention|default:"default" }} days</span>{% endif %}
             </td>
           </tr>
         {% empty %}
@@ -103,6 +108,36 @@
         {% endfor %}
       </tbody>
     </table>
+  </div>
+</section>
+
+<div class="grid-lead" style="margin-top:24px">
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Recent feedback</h2>
+    <div class="stack-8 small">
+      {% for item in recent_feedback %}
+        <div><span class="badge {% if item.rating == 'up' %}badge--ok{% else %}badge--warn{% endif %}">{{ item.get_rating_display }}</span> {{ item.message.conversation.isp.name }}<br><span class="muted">{{ item.message.body|truncatechars:110 }}</span></div>
+      {% empty %}<p class="muted">No feedback yet.</p>{% endfor %}
+    </div>
+    <p class="small" style="margin:12px 0 0"><a href="{% url 'platform:ai_feedback' %}">All feedback</a></p>
+  </section>
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Recent tool calls</h2>
+    <div class="stack-8 small">
+      {% for call in recent_tool_calls %}
+        <div><strong>{{ call.tool }}</strong> · {{ call.isp.name }}<br><span class="muted">{{ call.result_summary|truncatechars:100 }}</span></div>
+      {% empty %}<p class="muted">No tool calls yet.</p>{% endfor %}
+    </div>
+    <p class="small" style="margin:12px 0 0"><a href="{% url 'platform:ai_conversations' %}">Browse conversations</a></p>
+  </section>
+</div>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Policy and switch history</h2>
+  <div class="stack-8 small">
+    {% for entry in history %}
+      <div class="row-between"><span><strong>{{ entry.action }}</strong> · {{ entry.target }}<br><span class="muted">{{ entry.detail }}</span></span><span class="muted">{{ entry.created_at|date:"d M H:i" }} · {{ entry.actor.username|default:"system" }}</span></div>
+    {% empty %}<p class="muted">No quick-help changes recorded yet.</p>{% endfor %}
   </div>
 </section>
 
@@ -119,5 +154,6 @@
       <p class="small muted">No quick-help changes yet.</p>
     {% endfor %}
   </div>
+  <p class="small muted" style="margin:12px 0 0">Edge cases: <a href="/django-admin/assistant/aiconversation/">Conversations</a> · <a href="/django-admin/assistant/aifeedback/">Feedback in Django admin</a></p>
 </section>
 {% endblock %}

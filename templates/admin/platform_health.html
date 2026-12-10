@@ -1,0 +1,81 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Platform health - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>Platform health</h1><p class="muted">Routers, wallets, failed payments and SMS, queue state, and recent errors across every ISP.</p></div></div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <h2 style="font-size:1.3rem; margin:0 0 8px">Queues</h2>
+    <dl class="kv">
+      <dt>SMS delivery</dt><dd>{% if queue.backend == "celery" %}Celery worker{% else %}Built-in scheduler{% endif %}</dd>
+      <dt>Queued SMS</dt><dd>{{ queue.queued }}{% if queue.oldest_queued_at %} · oldest {{ queue.oldest_queued_at|timesince }} ago{% endif %}</dd>
+      <dt>Router actions</dt><dd>{{ queue.actions_pending }} pending or running · {{ queue.actions_failed_24h }} failed in 24 hours</dd>
+      <dt>Payment webhooks</dt><dd>{{ queue.unprocessed_webhooks }} unprocessed</dd>
+    </dl>
+  </section>
+  <aside class="card">
+    <div class="small muted">Low SMS wallets</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">{{ low_wallets|length }}</div>
+    <p class="small" style="margin:8px 0 0">{% for wallet in low_wallets %}<a href="{% url 'platform:isp_detail' wallet.isp.id %}">{{ wallet.isp.name }}</a> KES {{ wallet.balance|floatformat:2 }} · {% empty %}None low.{% endfor %}</p>
+  </aside>
+</div>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Routers</h2>
+  <form method="get" class="platform-filters">
+    <div><label for="q">Search router or ISP</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+    <div><label for="status">Router status</label><select id="status" name="status"><option value="">Any</option>{% for value, label in router_statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  </form>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>Router</th><th>ISP</th><th>Health</th><th>Last seen</th><th>RouterOS</th><th>Board</th></tr></thead>
+      <tbody>
+        {% for router in routers %}
+          <tr>
+            <td><strong>{{ router.name }}</strong><div class="small muted">{{ router.tunnel_address|default:"no tunnel address" }}</div></td>
+            <td><a href="{% url 'platform:isp_detail' router.isp.id %}">{{ router.isp.name }}</a></td>
+            <td><span class="badge {{ router.health_badge_class }}">{{ router.health_label }}</span>{% if router.last_status %}<div class="small muted">{{ router.last_status }}</div>{% endif %}</td>
+            <td class="small">{% if router.last_seen_at %}{{ router.last_seen_at|date:"d M H:i" }} ({{ router.last_seen_at|timesince }} ago){% else %}Never{% endif %}</td>
+            <td class="small">{{ router.routeros_version|default:"—" }}</td>
+            <td class="small">{{ router.board_name|default:"—" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="small muted">No routers match.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/platform_pagination.html" %}
+</section>
+
+<div class="grid-lead" style="margin-top:24px">
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Failed payments</h2>
+    <div class="stack-8 small">
+      {% for payment in failed_plan_payments %}<div class="row-between"><span>{{ payment.reference }} · {{ payment.isp.name }}<br><span class="muted">{{ payment.failure_reason|default:"No reason recorded" }}</span></span><span class="muted">{{ payment.created_at|date:"d M H:i" }}</span></div>{% endfor %}
+      {% for payment in failed_payments %}<div class="row-between"><span>{{ payment.reference }} · {{ payment.isp.name }}<br><span class="muted">{{ payment.failure_reason|default:"No reason recorded" }}</span></span><span class="muted">{{ payment.created_at|date:"d M H:i" }}</span></div>{% endfor %}
+      {% if not failed_plan_payments and not failed_payments %}<p class="muted">No failed payments recorded.</p>{% endif %}
+    </div>
+    <p class="small" style="margin:12px 0 0"><a href="{% url 'platform:payments' %}">Payments and revenue</a></p>
+  </section>
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Failed SMS</h2>
+    <div class="stack-8 small">
+      {% for log in failed_sms %}<div class="row-between"><span>{{ log.isp.name }} → {{ log.to }}<br><span class="muted">{{ log.error|truncatechars:80 }}</span></span><span class="muted">{{ log.created_at|date:"d M H:i" }}</span></div>
+      {% empty %}<p class="muted">No failed SMS recorded.</p>{% endfor %}
+    </div>
+    <p class="small" style="margin:12px 0 0"><a href="{% url 'platform:sms_logs' %}?status=failed">Retry failed SMS</a></p>
+  </section>
+</div>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Recent errors</h2>
+  <div class="stack-8 small">
+    {% for event in recent_errors %}
+      <div class="row-between"><span><strong>{{ event.isp.name }}</strong>{% if event.router %} · {{ event.router.name }}{% endif %} · {{ event.event }}<br><span class="muted">{{ event.detail }}</span></span><span class="muted">{{ event.created_at|date:"d M H:i" }}</span></div>
+    {% empty %}<p class="muted">No recent errors.</p>{% endfor %}
+  </div>
+  <p class="small muted" style="margin:12px 0 0">Edge case: <a href="/django-admin/tenants/router/">Routers in Django admin</a></p>
+</section>
+{% endblock %}

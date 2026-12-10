@@ -246,7 +246,7 @@ class PlatformInboxTests(HelpdeskBase):
         with patch("apps.helpdesk.services.send_raw"):
             response = self.client.post(
                 reverse("platform:support_reply", args=[self.ticket.id]),
-                {"body": "Please restart the router."},
+                {"body": "Please restart the router.", "outcome": "pending"},
             )
         self.assertEqual(response.status_code, 302)
         self.ticket.refresh_from_db()
@@ -258,8 +258,12 @@ class PlatformInboxTests(HelpdeskBase):
 
     def test_platform_inbox_masks_secrets_and_shows_context(self):
         self.client.force_login(self.platform)
-        response = self.client.get(reverse("platform:support") + f"?t={self.ticket.id}")
+        response = self.client.get(reverse("platform:support") + f"?t={self.ticket.id}", follow=True)
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.redirect_chain[0][0],
+            reverse("platform:support_ticket", args=[self.ticket.id]),
+        )
         self.assertContains(response, "Alpha Net")
         self.assertContains(response, "Router offline since morning")
 

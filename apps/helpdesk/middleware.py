@@ -21,7 +21,13 @@ class SupportViewMiddleware:
 
     def __call__(self, request):
         data = request.session.get(SUPPORT_VIEW_SESSION_KEY)
-        if data and request.user.is_authenticated and request.user.is_superuser:
+        _is_platform = request.user.is_authenticated and (
+            request.user.is_superuser
+            or request.user.groups.filter(
+                name__in=["platform staff", "platform owner", "platform finance", "platform support"]
+            ).exists()
+        )
+        if data and _is_platform:
             if getattr(request.user, "membership", None) is not None:
                 request.session.pop(SUPPORT_VIEW_SESSION_KEY, None)
             else:
@@ -47,7 +53,8 @@ class SupportViewMiddleware:
 
         if (
             getattr(request, "support_view", None)
-            and request.path_info.startswith("/admin/")
+            and request.path_info.startswith(("/admin/", "/platform/"))
+            and not request.path_info.startswith("/platform/support/exit/")
             and request.method not in {"GET", "HEAD", "OPTIONS"}
         ):
             return HttpResponseForbidden(
