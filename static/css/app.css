@@ -2129,6 +2129,21 @@ tbody tr:hover {
   }
 }
 
+/* Support chat widget sits on a dark surface; global navy rules must not leak in. */
+#pingota-chat-root strong {
+  color: #FBF6EC;
+}
+
+#pingota-chat-root input::placeholder,
+#pingota-chat-root textarea::placeholder {
+  color: #D6D3D1;
+  opacity: 1;
+}
+
+#pingota-chat-root :focus-visible {
+  outline-color: var(--orange);
+}
+
 /* Voucher print sheet. */
 .sheet {
   padding: var(--space-5);
