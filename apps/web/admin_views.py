@@ -826,7 +826,19 @@ def router_action(request, router_id):
         return blocked
 
     isp = current_isp(request)
-    router = get_object_or_404(visible_routers(request), pk=router_id)
+    wants_json = (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in request.headers.get("Accept", "")
+    )
+    try:
+        router = get_object_or_404(visible_routers(request), pk=router_id)
+    except Http404:
+        if wants_json:
+            return JsonResponse(
+                {"ok": False, "error": "This router could not be found. Reload the page and try again."},
+                status=404,
+            )
+        raise
     action_name = (request.POST.get("action") or "").strip()
     allowed = {
         "enable_hotspot",
@@ -857,7 +869,7 @@ def router_action(request, router_id):
     )
     log_staff_action(isp, request.user, f"{action_name} on {router.name}", router=router)
 
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest" or "application/json" in request.headers.get("Accept", ""):
+    if wants_json:
         return JsonResponse(
             {
                 "ok": True,
@@ -876,8 +888,11 @@ def router_action_state(request, router_id, action_id):
     from apps.tenants.models import RouterAction
 
     isp = current_isp(request)
-    router = get_object_or_404(visible_routers(request), pk=router_id)
-    action_obj = get_object_or_404(RouterAction, pk=action_id, router=router, isp=isp)
+    try:
+        router = get_object_or_404(visible_routers(request), pk=router_id)
+        action_obj = get_object_or_404(RouterAction, pk=action_id, router=router, isp=isp)
+    except Http404:
+        return JsonResponse({"ok": False, "error": "Action not found."}, status=404)
     return JsonResponse(
         {
             "ok": True,

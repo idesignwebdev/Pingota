@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
+import uuid
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -144,6 +145,18 @@ class RouterManagementTests(TestCase):
         self.assertTrue(data["ok"])
         self.assertIn("/actions/", data["state_url"])
         self.assertTrue(data["state_url"].endswith("/state/"))
+
+    def test_router_action_xhr_unknown_router_returns_json_404(self):
+        self.client.force_login(self.tech)
+        resp = self.client.post(
+            reverse("panel:router_action", args=[uuid.uuid4()]),
+            {"action": "kick_all"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(resp.status_code, 404)
+        data = resp.json()
+        self.assertFalse(data["ok"])
+        self.assertIn("could not be found", data["error"])
 
     def test_config_push_creates_backup_and_rollback_restores(self):
         with patch("apps.network.mikrotik.export_config_snapshot", return_value={"servers": "1.1.1.1"}), \

@@ -447,7 +447,12 @@
       box.style.display = 'block';
       box.className = 'alert alert--' + kind;
       box.setAttribute('role', kind === 'err' ? 'alert' : 'status');
-      box.textContent = message;
+      box.textContent = '';
+      var label = document.createElement('span');
+      label.className = 'alert__label';
+      label.textContent = kind === 'err' ? 'Failed' : (kind === 'ok' ? 'Done' : 'Working');
+      box.appendChild(label);
+      box.appendChild(document.createTextNode(' ' + message));
     }
     function setBusy(submitter, busy) {
       document.querySelectorAll('.js-router-action button[type="submit"]').forEach(function (btn) {
@@ -533,7 +538,13 @@
           .then(function (res) {
             var data = res.data || {};
             if (!res.ok || !data.state_url) {
-              showBox('err', data.error || ('Action could not be started (error ' + res.status + '). Try again.'));
+              var message = data.error;
+              if (!message) {
+                if (res.status === 404) message = 'This router could not be found. Reload the page and try again.';
+                else if (res.status === 403) message = 'You do not have permission to run actions on this router.';
+                else message = 'The action could not be started. Try again.';
+              }
+              showBox('err', message);
               setBusy(submitter, false);
               return;
             }

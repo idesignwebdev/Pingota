@@ -542,8 +542,8 @@ textarea[aria-invalid="true"] {
 }
 
 .alert--err {
-  background: var(--white);
-  border-color: var(--navy);
+  background: #FBEFE2;
+  border-color: #B85C1E;
 }
 
 .alert--err .alert__label {
