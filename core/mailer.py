@@ -63,28 +63,140 @@ def render(email: str, context: dict | None = None):
     return data["subject"], text, html
 
 
-def send_email(email: str, to: str | list[str], context: dict | None = None) -> None:
-    """Queue a templated email for background delivery. Never raises."""
+def _clean_recipients(to: str | list[str]) -> list[str]:
     recipients = [to] if isinstance(to, str) else list(to)
-    recipients = [address.strip() for address in recipients if address and address.strip()]
+    return [address.strip() for address in recipients if address and address.strip()]
+
+
+def _own_provider_snapshot(isp, *, force_platform: bool):
+    """The ISP's usable own-provider snapshot, or None for the platform host.
+
+    Returns ``(snapshot, unhealthy)``; an unhealthy provider with no fallback
+    opt-in yields ``(None, True)`` so the caller holds the mail instead of
+    silently sending it from the platform address.
+    """
+    if isp is None or force_platform:
+        return None, False
+    try:
+        from apps.tenants.models import EmailProviderConfig
+        from core import email_providers
+
+        config = EmailProviderConfig.objects.filter(isp=isp, enabled=True).first()
+        if config is None:
+            return None, False
+        if not config.can_enable:
+            return None, False
+        if not config.healthy:
+            if config.fallback_to_platform:
+                return None, False
+            return None, True
+        return email_providers.snapshot(config), False
+    except Exception as exc:  # noqa: BLE001 - provider lookup must not break mail
+        log.warning("own email provider lookup failed for %s: %s", getattr(isp, "pk", "?"), exc)
+        return None, False
+
+
+def send_email(
+    email: str,
+    to: str | list[str],
+    context: dict | None = None,
+    *,
+    isp=None,
+    classification: str = "normal",
+    force_platform: bool = False,
+) -> bool:
+    """Queue a templated email for background delivery. Never raises.
+
+    Returns True when at least one recipient was queued. The shared
+    notification budget decides per recipient; blocked recipients are logged
+    by the budget, never dropped silently.
+    """
+    recipients = _clean_recipients(to)
     if not recipients or not email:
-        return
+        return False
     if not is_configured():
         log.debug("skipping email %s: no EMAIL_HOST", email)
-        return
-    _spawn(_deliver, email, recipients, dict(context or {}))
+        return False
+    from core import notifications
+
+    snapshot, unhealthy = _own_provider_snapshot(isp, force_platform=force_platform)
+    allowed = []
+    for address in recipients:
+        if unhealthy:
+            notifications.record_log(
+                isp=isp,
+                channel="email",
+                classification=classification,
+                recipient=address,
+                status="blocked",
+                scope="provider_unhealthy",
+                reason="own email provider is unhealthy; mail held",
+                provider="own_provider",
+            )
+            continue
+        decision = notifications.reserve(
+            channel="email",
+            recipient=address,
+            isp=isp,
+            classification=classification,
+            via_own_provider=snapshot is not None,
+        )
+        if decision.allowed:
+            allowed.append(address)
+    if not allowed:
+        return False
+    _spawn(_deliver, email, allowed, dict(context or {}), snapshot, isp, classification)
+    return True
 
 
-def send_raw(subject: str, body: str, to: str | list[str], *, html: str | None = None) -> None:
+def send_raw(
+    subject: str,
+    body: str,
+    to: str | list[str],
+    *,
+    html: str | None = None,
+    isp=None,
+    classification: str = "normal",
+    force_platform: bool = False,
+    _budget_warning: bool = False,
+) -> bool:
     """Queue a plain message. Same guarantees as :func:`send_email`."""
-    recipients = [to] if isinstance(to, str) else list(to)
-    recipients = [address.strip() for address in recipients if address and address.strip()]
+    recipients = _clean_recipients(to)
     if not recipients:
-        return
+        return False
     if not is_configured():
         log.debug("skipping raw email: no EMAIL_HOST")
-        return
-    _spawn(_deliver_raw, subject, body, recipients, html)
+        return False
+    from core import notifications
+
+    snapshot, unhealthy = _own_provider_snapshot(isp, force_platform=force_platform)
+    allowed = []
+    for address in recipients:
+        if unhealthy:
+            notifications.record_log(
+                isp=isp,
+                channel="email",
+                classification=classification,
+                recipient=address,
+                status="blocked",
+                scope="provider_unhealthy",
+                reason="own email provider is unhealthy; mail held",
+                provider="own_provider",
+            )
+            continue
+        decision = notifications.reserve(
+            channel="email",
+            recipient=address,
+            isp=isp,
+            classification=classification,
+            via_own_provider=snapshot is not None,
+        )
+        if decision.allowed:
+            allowed.append(address)
+    if not allowed:
+        return False
+    _spawn(_deliver_raw, subject, body, allowed, html, snapshot, isp, classification)
+    return True
 
 
 def _spawn(target, *args) -> None:
@@ -106,19 +218,69 @@ def _run(target, args) -> None:
     except Exception as exc:  # noqa: BLE001 - mail must never break the caller
         log.warning("email delivery failed (%s): %s", args[0], exc)
     finally:
+        from django.db import close_old_connections
+
+        close_old_connections()
         _slots.release()
 
 
-def _deliver(email: str, recipients: list[str], context: dict) -> None:
+def _deliver(email: str, recipients: list[str], context: dict, snapshot=None, isp=None, classification: str = "normal") -> None:
     subject, text, html = render(email, context)
-    _send(subject, text, html, recipients)
+    _send(subject, text, html, recipients, snapshot=snapshot, isp=isp, classification=classification)
 
 
-def _deliver_raw(subject: str, body: str, recipients: list[str], html: str | None) -> None:
-    _send(subject, body, html, recipients)
+def _deliver_raw(subject: str, body: str, recipients: list[str], html: str | None, snapshot=None, isp=None, classification: str = "normal") -> None:
+    _send(subject, body, html, recipients, snapshot=snapshot, isp=isp, classification=classification)
 
 
-def _send(subject: str, text: str, html: str | None, recipients: list[str]) -> None:
+def _send(subject: str, text: str, html: str | None, recipients: list[str], *, snapshot=None, isp=None, classification: str = "normal") -> None:
+    from core import notifications
+
+    if snapshot is not None:
+        from core.email_providers import send_via_snapshot
+
+        ok, error = send_via_snapshot(snapshot, subject, text, html, recipients)
+        from core.email_providers import _clean_error
+
+        error = _clean_error(Exception(error), snapshot) if error else ""
+        provider_label = f"isp_{snapshot.get('provider') or 'smtp'}"
+        if ok:
+            for address in recipients:
+                notifications.record_log(
+                    isp=isp,
+                    channel="email",
+                    classification=classification,
+                    recipient=address,
+                    status="sent",
+                    scope="",
+                    reason="",
+                    provider=provider_label,
+                )
+            from core.email_providers import mark_success
+
+            mark_success(snapshot.get("id"))
+            log.info("email sent: %s -> %s", subject, ", ".join(recipients))
+            return
+        for address in recipients:
+            notifications.record_log(
+                isp=isp,
+                channel="email",
+                classification=classification,
+                recipient=address,
+                status="failed",
+                scope="provider_error",
+                reason=error,
+                provider=provider_label,
+            )
+        from core.email_providers import mark_unhealthy
+
+        mark_unhealthy(snapshot.get("id"), error)
+        log.warning("own-provider email failed (%s): %s", provider_label, error)
+        if snapshot.get("fallback_to_platform"):
+            # Explicit opt-in only: the operator chose platform fallback.
+            _send(subject, text, html, recipients, snapshot=None, isp=isp, classification=classification)
+        return
+
     message = EmailMultiAlternatives(
         subject=subject,
         body=text,
@@ -130,6 +292,17 @@ def _send(subject: str, text: str, html: str | None, recipients: list[str]) -> N
         message.attach_alternative(html, "text/html")
     sent = message.send()
     if sent:
+        for address in recipients:
+            notifications.record_log(
+                isp=isp,
+                channel="email",
+                classification=classification,
+                recipient=address,
+                status="sent",
+                scope="",
+                reason="",
+                provider="platform",
+            )
         log.info("email sent: %s -> %s", subject, ", ".join(recipients))
     else:
         log.warning("email not accepted by the backend: %s -> %s", subject, ", ".join(recipients))
@@ -137,7 +310,7 @@ def _send(subject: str, text: str, html: str | None, recipients: list[str]) -> N
 
 # --- Concrete messages ------------------------------------------------------
 
-def welcome_operator(email: str, *, business_name: str, portal_url: str, contact_name: str = "") -> None:
+def welcome_operator(email: str, *, business_name: str, portal_url: str, contact_name: str = "", isp=None) -> None:
     """Confirm account creation and point the operator at the panel."""
     if not email:
         return
@@ -151,6 +324,9 @@ def welcome_operator(email: str, *, business_name: str, portal_url: str, contact
             "portal_url": portal_url,
             "panel_url": f"{settings.PUBLIC_BASE_URL}/admin/",
         },
+        isp=isp,
+        classification="normal",
+        force_platform=True,
     )
 
 
@@ -162,6 +338,7 @@ def confirm_operator(
     portal_url: str,
     contact_name: str = "",
     hours: int = 48,
+    isp=None,
 ) -> None:
     """The signup confirmation: click the link to open the panel.
 
@@ -181,10 +358,13 @@ def confirm_operator(
             "portal_url": portal_url,
             "hours": hours,
         },
+        isp=isp,
+        classification="critical",
+        force_platform=True,
     )
 
 
-def notify_signup_email(*, business_name: str, contact_name: str, email: str, phone: str, county: str, routers) -> None:
+def notify_signup_email(*, business_name: str, contact_name: str, email: str, phone: str, county: str, routers, isp=None) -> None:
     """Tell the platform inbox a new ISP joined. Synchronous on purpose: callers
     already invoke it from a non-critical path and a mock needs a real call."""
     to = notify_email()
@@ -203,6 +383,9 @@ def notify_signup_email(*, business_name: str, contact_name: str, email: str, ph
             "routers": routers,
             "admin_url": f"{settings.PUBLIC_BASE_URL}/django-admin/accounts/signuprequest/",
         },
+        isp=isp,
+        classification="normal",
+        force_platform=True,
     )
 
 
@@ -224,6 +407,9 @@ def router_down_email(router, reason: str = "") -> None:
             "router_url": f"{settings.PUBLIC_BASE_URL}/admin/routers/{router.pk}/",
             "support_phone": isp.support_phone or "",
         },
+        isp=isp,
+        classification="critical",
+        force_platform=True,
     )
 
 
@@ -244,10 +430,13 @@ def router_up_email(router) -> None:
             "router_url": f"{settings.PUBLIC_BASE_URL}/admin/routers/{router.pk}/",
             "support_phone": isp.support_phone or "",
         },
+        isp=isp,
+        classification="normal",
+        force_platform=True,
     )
 
 
-def password_reset_email(email: str, *, business_name: str, reset_url: str) -> None:
+def password_reset_email(email: str, *, business_name: str, reset_url: str, isp=None) -> None:
     """Send a one-time password reset link. The token is never logged."""
     if not email:
         return
@@ -261,6 +450,9 @@ def password_reset_email(email: str, *, business_name: str, reset_url: str) -> N
             "reset_url": reset_url,
             "days": days,
         },
+        isp=isp,
+        classification="critical",
+        force_platform=True,
     )
 
 
@@ -282,6 +474,9 @@ def plan_payment_email(payment) -> None:
             "reference": payment.reference,
             "period_end": payment.period_end.strftime("%d %b %Y") if payment.period_end else "",
         },
+        isp=isp,
+        classification="normal",
+        force_platform=True,
     )
 
 

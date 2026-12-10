@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.web import admin_views, assistant_views, help_views, onboarding_views, plan_views, sms_views, support_views, team_views, voucher_views
+from apps.web import admin_views, assistant_views, help_views, notification_views, onboarding_views, plan_views, sms_views, support_views, team_views, voucher_views
 
 app_name = "panel"
 
@@ -35,6 +35,14 @@ urlpatterns = [
     path("admin/sms/test/", sms_views.sms_test, name="sms_test"),
     path("admin/sms/topup/", sms_views.sms_topup, name="sms_topup"),
     path("admin/sms/topup/<str:reference>/state/", sms_views.sms_topup_status, name="sms_topup_status"),
+    # Notifications budget + own email provider (owner)
+    path("admin/notifications/", notification_views.notifications_home, name="notifications_home"),
+    path("admin/notifications/email/save/", notification_views.email_provider_save, name="email_provider_save"),
+    path("admin/notifications/email/test/", notification_views.email_test, name="email_test"),
+    path("admin/notifications/email/ownership/", notification_views.email_ownership_send, name="email_ownership_send"),
+    path("admin/notifications/email/confirm/<str:token>/", notification_views.email_ownership_confirm, name="email_ownership_confirm"),
+    path("admin/notifications/email/enable/", notification_views.email_enable, name="email_enable"),
+    path("admin/notifications/email/disable/", notification_views.email_disable, name="email_disable"),
     # Platform support portal (ISP side)
     path("admin/help/", help_views.help_center, name="help_center"),
     path("admin/help/new/", help_views.help_ticket_new, name="help_ticket_new"),

@@ -264,6 +264,9 @@ def _low_balance_notice(tenant, wallet: Wallet) -> None:
                     "Top up in Settings > SMS."
                 ),
                 address,
+                isp=tenant,
+                classification="normal",
+                force_platform=True,
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("low SMS balance email failed for %s: %s", tenant.pk, exc)
@@ -285,6 +288,7 @@ def send_sms(
     purpose: str = "general",
     *,
     actor=None,
+    classification: str = "",
 ) -> SMSResult:
     """Queue one message. This is the only entry point callers should use."""
     if not tenant_has_addon(tenant, "sms"):
@@ -331,6 +335,28 @@ def send_sms(
             ),
         )
 
+    # Shared notification budget (per-ISP daily, per-recipient daily).
+    # Critical purposes (router alerts) skip the per-ISP cap inside reserve().
+    budget_class = classification or ("critical" if purpose == "router_alert" else "normal")
+    from core import notifications as _notifications
+
+    decision = _notifications.reserve(
+        channel="sms",
+        recipient=phone,
+        isp=tenant,
+        classification=budget_class,
+        via_own_provider=addon.mode == "own_provider",
+    )
+    if not decision.allowed:
+        return SMSResult(
+            ok=False,
+            code="notification_budget",
+            message=(
+                "This message was not sent because today's notification limit has been reached. "
+                "It resets after midnight (Africa/Nairobi)."
+            ),
+        )
+
     cost = Decimal("0.00")
     wallet = None
     if addon.mode == "platform":
@@ -373,6 +399,14 @@ def send_sms(
         wallet.refresh_from_db()
         _low_balance_notice(tenant, wallet)
 
+    _notifications.record_log(
+        isp=tenant,
+        channel="sms",
+        classification=budget_class,
+        recipient=phone,
+        status="sent",
+        provider=addon.mode,
+    )
     dispatch_sms(log_row.pk)
     return SMSResult(ok=True, message=f"SMS queued for {phone}.", log=log_row, code="queued")
 
@@ -486,6 +520,21 @@ def send_test_sms(tenant, *, actor=None) -> SMSResult:
     except SMSError as exc:
         return SMSResult(ok=False, code="bad_request", message=str(exc))
     text = f"{tenant.name}: this is a test SMS from Pingota. Your provider is working."
+    from core import notifications as _notifications
+
+    decision = _notifications.reserve(
+        channel="sms",
+        recipient=phone,
+        isp=tenant,
+        classification="normal",
+        via_own_provider=True,
+    )
+    if not decision.allowed:
+        return SMSResult(
+            ok=False,
+            code="notification_budget",
+            message="The test was not sent because today's notification limit has been reached. It resets after midnight (Africa/Nairobi).",
+        )
     provider = provider_for(tenant, addon)
     result = provider.send(phone, text, sender_id=addon.sender_id or config.sender_id)
     SMSLog.objects.create(
@@ -503,6 +552,15 @@ def send_test_sms(tenant, *, actor=None) -> SMSResult:
         error="" if result.ok else (result.error or result.message)[:1000],
         attempts=1,
         sent_at=timezone.now() if result.ok else None,
+    )
+    _notifications.record_log(
+        isp=tenant,
+        channel="sms",
+        classification="normal",
+        recipient=phone,
+        status="sent" if result.ok else "failed",
+        scope="" if result.ok else "provider_error",
+        provider=result.provider or "own_provider",
     )
     if result.ok:
         return SMSResult(ok=True, message=f"Test SMS sent to {phone}.", code="sent")

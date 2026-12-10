@@ -410,6 +410,27 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "Pingota <no-reply@pingota.co.ke>
 # Falls back to ADMIN_EMAIL, then the first EMAIL_OPERATOR_ALERTS address.
 OPERATOR_ALERT_EMAIL = env("OPERATOR_ALERT_EMAIL", "")
 
+# --- Notification budget ----------------------------------------------------
+# One shared budget gates every email (core.mailer) and every queued SMS
+# (apps.addons.services.send_sms). Defaults here; an ISP can override the
+# per-ISP caps in tenants.NotificationPolicy. Like the sign-in limits, the
+# budget is off while the test suite runs unless explicitly enabled.
+NOTIFICATION_LIMITS_ENABLED = env_bool("NOTIFICATION_LIMITS_ENABLED", not TESTING)
+NOTIFICATION_ISP_DAILY_LIMIT = int(env("NOTIFICATION_ISP_DAILY_LIMIT", "500"))
+NOTIFICATION_RECIPIENT_DAILY_LIMIT = int(env("NOTIFICATION_RECIPIENT_DAILY_LIMIT", "20"))
+# Stay under the mail host's hourly cap (Truehost allows about 200/hour).
+NOTIFICATION_GLOBAL_HOURLY_LIMIT = int(env("NOTIFICATION_GLOBAL_HOURLY_LIMIT", "150"))
+# Mail sent through an ISP's own provider is at the ISP's cost, so by
+# default it has no per-ISP daily cap and never touches the global hourly
+# cap. Set a positive value (or a per-ISP override in the database) to cap
+# it; 0 means no own-provider daily cap. The per-recipient anti-flood cap
+# still applies.
+NOTIFICATION_OWN_PROVIDER_ISP_DAILY_LIMIT = int(
+    env("NOTIFICATION_OWN_PROVIDER_ISP_DAILY_LIMIT", "0")
+)
+# Bulk mail is held back once a budget reaches this percentage.
+NOTIFICATION_BULK_HOLD_PERCENT = int(env("NOTIFICATION_BULK_HOLD_PERCENT", "80"))
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

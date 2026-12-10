@@ -41,6 +41,15 @@ def sms_home(request):
     addon, row = _row(isp)
     wallet = get_or_create_wallet(isp)
     provider, _ = SMSProviderConfig.objects.get_or_create(isp=isp)
+    from core import notifications as notification_budget
+
+    budget = notification_budget.budget_snapshot(isp)
+    test_phone = isp.support_phone or isp.phone
+    sms_test_block_reason = ""
+    if test_phone and notification_budget.recipient_remaining("sms", test_phone, isp) <= 0:
+        sms_test_block_reason = "Today's limit for this phone number has been reached. It resets after midnight."
+    elif budget["exhausted"] and row is not None and row.mode == "platform":
+        sms_test_block_reason = "Today's notification limit for this network has been reached. It resets after midnight."
     return render(
         request,
         "admin/sms.html",
@@ -57,6 +66,8 @@ def sms_home(request):
             "key_saved": bool(provider.api_key),
             "topups": SMSTopup.objects.filter(isp=isp)[:10],
             "min_topup": 10,
+            "notification_budget": budget,
+            "sms_test_block_reason": sms_test_block_reason,
             "price": addon.price if addon else Decimal("0.00"),
         },
     )

@@ -79,6 +79,7 @@ def notify_signup(signup, isp=None) -> None:
         phone=signup.phone,
         county=signup.county,
         routers=signup.routers,
+        isp=isp,
     )
     send_alert(
         title="New ISP Signed Up",
@@ -157,7 +158,8 @@ def _sms_safely(tenant, phone: str, text: str, purpose: str) -> None:
     try:
         from apps.addons.services import send_sms
 
-        send_sms(tenant, phone, text, purpose)
+        classification = "critical" if purpose == "router_alert" else "normal"
+        send_sms(tenant, phone, text, purpose, classification=classification)
     except Exception as exc:  # noqa: BLE001
         log.warning("SMS alert failed for tenant %s: %s", getattr(tenant, "pk", "?"), exc)
 

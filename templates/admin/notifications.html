@@ -1,0 +1,181 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}Notifications - Pingota{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>Notifications</h1>
+    <p class="muted">Today's message budget for {{ isp.name }}, and your own email provider.</p>
+  </div>
+  <a class="btn btn--secondary btn--sm" href="{% url 'panel:settings' %}">Back to settings</a>
+</div>
+
+<section class="card card--lead">
+  <div class="row-between" style="align-items:flex-start; gap:16px; flex-wrap:wrap">
+    <div>
+      <span class="badge {% if budget.exhausted %}badge--danger{% else %}badge--ok{% endif %}">
+        {% if budget.exhausted %}Daily limit reached{% else %}Sending normally{% endif %}
+      </span>
+      <h2 style="font-size:1.5rem; margin:12px 0 6px">{{ budget.isp_used }} of {{ budget.isp_limit }} used today</h2>
+      <p class="small" style="margin:0; max-width:58ch">
+        {{ budget.isp_remaining }} left until midnight (Africa/Nairobi).
+        Confirmation codes and password resets still go through after the limit.
+        {% if budget.blocked_today %}{{ budget.blocked_today }} message{{ budget.blocked_today|pluralize }} held today.{% endif %}
+      </p>
+    </div>
+    <div style="text-align:right">
+      <div class="small muted">Blocked today</div>
+      <div style="font-family:var(--font-display); font-size:2rem; line-height:1.1">{{ budget.blocked_today }}</div>
+    </div>
+  </div>
+  <div style="border:1px solid var(--line); margin-top:20px; height:12px; background:#fff" role="img" aria-label="{{ budget.isp_percent }} percent of today's limit used">
+    <div style="height:100%; width:{{ budget.isp_percent }}%; background:var(--navy)"></div>
+  </div>
+  <p class="small muted" style="margin:12px 0 0">
+    Own email provider: {% if budget.own_unlimited %}no daily cap (at your cost){% else %}{{ budget.own_used }} of {{ budget.own_limit }} used today, {{ budget.own_remaining }} left{% endif %}.
+    Each address or phone number can receive up to {{ budget.recipient_limit }} messages a day across the platform.
+  </p>
+</section>
+
+<div class="grid-2" style="gap:24px; margin-top:24px; align-items:start">
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 4px">Own email provider</h2>
+    <p class="small" style="margin:0 0 12px">
+      Status:
+      {% if provider.enabled and provider.healthy %}<span class="badge badge--ok">On</span>
+      {% elif provider.enabled %}<span class="badge badge--danger">Unhealthy</span>
+      {% else %}<span class="badge badge--off">Off</span>{% endif %}
+      {% if provider.last_success_at %}Last successful send {{ provider.last_success_at|date:"d M H:i" }}.{% endif %}
+      {% if provider.last_error %}Last error: {{ provider.last_error }}{% endif %}
+    </p>
+
+    <form method="post" action="{% url 'panel:email_provider_save' %}" class="stack-16" data-busy="Saving provider">
+      {% csrf_token %}
+      <div class="grid-2" style="gap:16px">
+        <div>
+          <label for="email_provider">Provider</label>
+          <select id="email_provider" name="provider">
+            <option value="smtp" {% if provider.provider == "smtp" %}selected{% endif %}>SMTP</option>
+            <option value="brevo" {% if provider.provider == "brevo" %}selected{% endif %}>Brevo</option>
+          </select>
+        </div>
+        <div>
+          <label for="from_email">From address</label>
+          <input id="from_email" name="from_email" type="email" value="{{ provider.from_email }}" placeholder="mail@yourdomain.co.ke" required>
+        </div>
+      </div>
+      <div class="grid-2" style="gap:16px">
+        <div>
+          <label for="smtp_host">SMTP host (SMTP only)</label>
+          <input id="smtp_host" name="smtp_host" type="text" value="{{ provider.smtp_host }}" placeholder="smtp.yourprovider.com">
+        </div>
+        <div>
+          <label for="smtp_port">SMTP port</label>
+          <input id="smtp_port" name="smtp_port" type="number" min="25" max="2525" step="1" value="{{ provider.smtp_port }}">
+        </div>
+      </div>
+      <div class="grid-2" style="gap:16px">
+        <div>
+          <label for="tls_mode">Encryption</label>
+          <select id="tls_mode" name="tls_mode">
+            <option value="starttls" {% if provider.tls_mode == "starttls" %}selected{% endif %}>STARTTLS</option>
+            <option value="ssl" {% if provider.tls_mode == "ssl" %}selected{% endif %}>SSL/TLS</option>
+            <option value="none" {% if provider.tls_mode == "none" %}selected{% endif %}>No encryption</option>
+          </select>
+        </div>
+        <div>
+          <label for="smtp_username">Username (SMTP only)</label>
+          <input id="smtp_username" name="username" type="text" value="{{ provider.username }}" autocomplete="off">
+        </div>
+      </div>
+      <div class="grid-2" style="gap:16px">
+        <div>
+          <label for="smtp_password">SMTP password {% if password_saved %}<span class="badge badge--ok">Saved{% if password_last4 %} ····{{ password_last4 }}{% endif %}</span>{% endif %}</label>
+          <input id="smtp_password" name="password" type="password" autocomplete="new-password" placeholder="{% if password_saved %}Leave blank to keep{% else %}Paste the SMTP password{% endif %}">
+        </div>
+        <div>
+          <label for="brevo_key">Brevo API key {% if api_key_saved %}<span class="badge badge--ok">Saved{% if api_key_last4 %} ····{{ api_key_last4 }}{% endif %}</span>{% endif %}</label>
+          <input id="brevo_key" name="api_key" type="password" autocomplete="new-password" placeholder="{% if api_key_saved %}Leave blank to keep{% else %}Paste the Brevo API key{% endif %}">
+        </div>
+      </div>
+      <div>
+        <label for="daily_limit">Own-provider daily limit (blank = no cap)</label>
+        <input id="daily_limit" name="daily_limit" type="number" min="1" step="1" value="{{ provider.daily_limit|default_if_none:'' }}">
+      </div>
+      <label class="check">
+        <input type="checkbox" name="fallback_to_platform" {% if provider.fallback_to_platform %}checked{% endif %}>
+        Fall back to the platform provider if my provider fails
+      </label>
+      <div><button class="btn btn--secondary" type="submit">Save email provider</button></div>
+    </form>
+
+    <hr style="border:0; border-top:1px solid var(--line); margin:20px 0">
+    <h3 style="margin:0 0 4px">Switch it on</h3>
+    <p class="small" style="margin:0 0 8px">
+      Test passed: {% if provider.last_test_ok %}yes{% else %}not yet{% endif %} ·
+      From address confirmed: {% if provider.ownership_confirmed %}yes{% else %}not yet{% endif %}
+    </p>
+    <div class="row" style="gap:8px; flex-wrap:wrap">
+      <form method="post" action="{% url 'panel:email_test' %}" data-busy="Sending test email">
+        {% csrf_token %}
+        <button class="btn btn--secondary btn--sm" type="submit" {% if test_block_reason %}disabled aria-disabled="true" aria-describedby="test-block-reason"{% endif %}>Send test email</button>
+      </form>
+      <form method="post" action="{% url 'panel:email_ownership_send' %}" data-busy="Sending confirmation email">
+        {% csrf_token %}
+        <button class="btn btn--quiet btn--sm" type="submit" {% if test_block_reason %}disabled aria-disabled="true" aria-describedby="test-block-reason"{% endif %}>Send confirmation email</button>
+      </form>
+      {% if provider.enabled %}
+        <form method="post" action="{% url 'panel:email_disable' %}" data-confirm="Switch off your email provider? This network will use the platform provider again.">
+          {% csrf_token %}
+          <button class="btn btn--danger btn--sm" type="submit">Switch off</button>
+        </form>
+      {% else %}
+        <form method="post" action="{% url 'panel:email_enable' %}">
+          {% csrf_token %}
+          <button class="btn btn--primary btn--sm" type="submit" {% if not can_enable %}disabled aria-disabled="true" aria-describedby="enable-missing"{% endif %}>Switch on</button>
+        </form>
+      {% endif %}
+    </div>
+    {% if test_block_reason %}<p class="small" id="test-block-reason" style="margin:8px 0 0">{{ test_block_reason }}</p>{% endif %}
+    {% if not can_enable and not provider.enabled %}
+      <p class="small muted" id="enable-missing" style="margin:8px 0 0">Before switching on: {% for step in enable_missing %}{{ step }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
+    {% endif %}
+
+    {% if from_domain %}
+    <hr style="border:0; border-top:1px solid var(--line); margin:20px 0">
+    <h3 style="margin:0 0 8px">DNS for {{ from_domain }}</h3>
+    <ul class="small" style="margin:0; padding-left:18px">
+      <li>SPF: publish a TXT record at {{ from_domain }} that includes your provider.</li>
+      <li>DKIM: turn on DKIM signing in your provider and publish the selector TXT/CNAME it gives you.</li>
+      <li>DMARC: publish a TXT record at _dmarc.{{ from_domain }} starting with v=DMARC1.</li>
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Recent notifications</h2>
+    <div class="data-card card" style="padding:0">
+      <table>
+        <thead><tr><th>Time</th><th>Channel</th><th>Class</th><th>Status</th><th>Recipient</th></tr></thead>
+        <tbody>
+          {% for row in logs %}
+            <tr>
+              <td class="small">{{ row.created_at|date:"d M H:i" }}</td>
+              <td>{{ row.get_channel_display }}</td>
+              <td>{{ row.get_classification_display }}</td>
+              <td>
+                {% if row.status == "sent" %}<span class="badge badge--ok">Sent</span>
+                {% elif row.status == "blocked" %}<span class="badge badge--danger">Held{% if row.scope %} · {{ row.scope }}{% endif %}</span>
+                {% elif row.status == "failed" %}<span class="badge badge--warn">Failed</span>
+                {% else %}<span class="badge badge--warn">{{ row.get_status_display }}</span>{% endif %}
+              </td>
+              <td class="mono small">{{ row.recipient_hash|truncatechars:10|default:"—" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="small muted">No notifications sent through this network yet today.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

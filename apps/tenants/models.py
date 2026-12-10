@@ -496,6 +496,141 @@ class RouterAction(UUIDModel):
         return f"{self.router.name}: {self.action} ({self.status})"
 
 
+class NotificationPolicy(UUIDModel):
+    """Per-ISP overrides for the shared notification budget.
+
+    Blank fields mean "use the settings default". The global hourly cap and
+    the per-recipient cap normally stay platform-wide; an ISP may only raise
+    or lower its own daily caps here (and, for broken setups, its recipient
+    cap for mail triggered by this ISP).
+    """
+
+    isp = models.OneToOneField(Isp, on_delete=models.CASCADE, related_name="notification_policy")
+    daily_limit = models.PositiveIntegerField(null=True, blank=True)
+    own_provider_daily_limit = models.PositiveIntegerField(null=True, blank=True)
+    recipient_daily_limit = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.isp.name} · notification policy"
+
+
+class NotificationLog(UUIDModel):
+    """One row per budget decision side effect: a send, a block, or a warning.
+
+    Only the recipient hash is stored — never the address, phone, or body.
+    """
+
+    CHANNELS = [("email", "Email"), ("sms", "SMS")]
+    CLASSES = [("critical", "Critical"), ("normal", "Normal"), ("bulk", "Bulk")]
+    STATUSES = [
+        ("sent", "Sent"),
+        ("blocked", "Blocked"),
+        ("failed", "Failed"),
+        ("warning", "Warning"),
+    ]
+
+    isp = models.ForeignKey(
+        Isp, on_delete=models.SET_NULL, null=True, blank=True, related_name="notification_logs"
+    )
+    channel = models.CharField(max_length=12, choices=CHANNELS, default="email", db_index=True)
+    classification = models.CharField(max_length=16, choices=CLASSES, default="normal", db_index=True)
+    recipient_hash = models.CharField(max_length=64, db_index=True)
+    status = models.CharField(max_length=12, choices=STATUSES, default="sent", db_index=True)
+    scope = models.CharField(max_length=40, blank=True, db_index=True)
+    reason = models.CharField(max_length=200, blank=True)
+    provider = models.CharField(max_length=40, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.channel} {self.classification} {self.status} ({self.scope or 'sent'})"
+
+
+class EmailProviderConfig(UUIDModel):
+    """An ISP's own email provider (SMTP or Brevo), opt-in per ISP.
+
+    Secrets are Fernet-encrypted and never rendered or logged. The provider
+    can only be enabled after a successful test send and after the operator
+    opens a confirmation link sent to the from address; changing any
+    credential resets both proofs.
+    """
+
+    PROVIDERS = [("smtp", "SMTP"), ("brevo", "Brevo")]
+    TLS_MODES = [("starttls", "STARTTLS"), ("ssl", "SSL/TLS"), ("none", "No encryption")]
+
+    isp = models.OneToOneField(Isp, on_delete=models.CASCADE, related_name="email_provider")
+    provider = models.CharField(max_length=16, choices=PROVIDERS, default="smtp")
+    enabled = models.BooleanField(default=False)
+    healthy = models.BooleanField(default=True)
+    fallback_to_platform = models.BooleanField(
+        default=False,
+        help_text="When on, mail falls back to the platform provider if this provider fails.",
+    )
+
+    smtp_host = models.CharField(max_length=255, blank=True)
+    smtp_port = models.IntegerField(default=587)
+    tls_mode = models.CharField(max_length=16, choices=TLS_MODES, default="starttls")
+    username = models.CharField(max_length=255, blank=True)
+    password = models.CharField(max_length=1024, blank=True)  # encrypted
+    api_key = models.CharField(max_length=1024, blank=True)  # encrypted (Brevo)
+
+    from_email = models.EmailField(blank=True)
+    daily_limit = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Daily cap for mail through this provider. Blank uses the settings default.",
+    )
+
+    last_tested_at = models.DateTimeField(null=True, blank=True)
+    last_test_ok = models.BooleanField(default=False)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, blank=True)
+    last_error_at = models.DateTimeField(null=True, blank=True)
+    unhealthy_alerted_at = models.DateTimeField(null=True, blank=True)
+
+    ownership_token_hash = models.CharField(max_length=64, blank=True)
+    ownership_token_expires_at = models.DateTimeField(null=True, blank=True)
+    ownership_confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.isp.name} · {self.get_provider_display()} email"
+
+    def set_password(self, raw: str) -> None:
+        self.password = encrypt(raw) if raw else ""
+
+    def get_password(self) -> str:
+        return decrypt(self.password)
+
+    def set_api_key(self, raw: str) -> None:
+        self.api_key = encrypt(raw) if raw else ""
+
+    def get_api_key(self) -> str:
+        return decrypt(self.api_key)
+
+    @property
+    def ownership_confirmed(self) -> bool:
+        return self.ownership_confirmed_at is not None
+
+    @property
+    def can_enable(self) -> bool:
+        return bool(self.last_test_ok and self.ownership_confirmed)
+
+    @property
+    def status_label(self) -> str:
+        if not self.enabled:
+            return "Off"
+        if not self.healthy:
+            return "Unhealthy"
+        return "On"
+
+
 class RouterConfigBackup(UUIDModel):
     """Timestamped config snapshot exported before a whitelisted remote config push."""
 

@@ -1,0 +1,72 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Notifications - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head"><div><h1>Notifications</h1><p class="muted">Message budget per ISP today, held messages by reason, and own email provider health.</p></div></div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <h2 style="font-size:1.3rem; margin:0 0 8px">Platform email this hour</h2>
+    <div style="font-family:var(--font-display); font-size:2.2rem">{{ global_used }} <span class="small muted">of {{ global_limit }}</span></div>
+    <p class="small" style="margin:8px 0 0">{{ global_remaining }} left this hour. Mail through an ISP's own provider does not use this budget.</p>
+  </section>
+  <aside class="card">
+    <div class="small muted">Held today</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">{{ blocked_total }}</div>
+    <p class="small" style="margin:8px 0 0">
+      {% for scope, count in scope_counts %}{{ scope }}: {{ count }}{% if not forloop.last %} · {% endif %}{% empty %}Nothing held today.{% endfor %}
+    </p>
+  </aside>
+</div>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Per ISP today</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>ISP</th><th>Used</th><th>Limit</th><th>Remaining</th><th>Held today</th><th>Own email provider</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td><a href="{% url 'platform:isp_detail' row.isp.id %}">{{ row.isp.name }}</a></td>
+            <td>{{ row.used }}</td>
+            <td>{{ row.limit }}</td>
+            <td>{{ row.remaining }}</td>
+            <td>{{ row.blocked_today }}</td>
+            <td>
+              {% if row.provider and row.provider.enabled and row.provider.healthy %}<span class="badge badge--ok">On</span>
+              {% elif row.provider and row.provider.enabled %}<span class="badge badge--danger">Unhealthy</span>
+              {% elif row.provider %}<span class="badge badge--off">Off</span>
+              {% else %}<span class="badge badge--off">Not set up</span>{% endif %}
+              {% if row.provider and row.provider.last_error %}<div class="small muted">{{ row.provider.last_error }}</div>{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="small muted">No ISPs yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Recently held</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>Time</th><th>ISP</th><th>Channel</th><th>Class</th><th>Reason</th><th>Recipient</th></tr></thead>
+      <tbody>
+        {% for row in recent_blocked %}
+          <tr>
+            <td class="small">{{ row.created_at|date:"d M H:i" }}</td>
+            <td>{{ row.isp.name|default:"Platform" }}</td>
+            <td>{{ row.get_channel_display }}</td>
+            <td>{{ row.get_classification_display }}</td>
+            <td class="small">{{ row.scope }}{% if row.reason %} · {{ row.reason }}{% endif %}</td>
+            <td class="mono small">{{ row.recipient_hash|truncatechars:10|default:"—" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="small muted">Nothing has been held.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

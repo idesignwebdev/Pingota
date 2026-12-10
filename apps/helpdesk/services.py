@@ -207,6 +207,9 @@ def notify_ticket(ticket: Ticket, message: TicketMessage | None) -> None:
                 f"Open: {settings.PUBLIC_BASE_URL}/platform/support/?t={ticket.id}"
             ),
             to,
+            isp=ticket.isp,
+            classification="normal",
+            force_platform=True,
         )
         return
 
@@ -228,6 +231,9 @@ def notify_ticket(ticket: Ticket, message: TicketMessage | None) -> None:
                 f"Open: {settings.PUBLIC_BASE_URL}/admin/help/{ticket.id}/"
             ),
             address,
+            isp=ticket.isp,
+            classification="normal",
+            force_platform=True,
         )
     if ticket.contact_phone and tenant_has_addon(ticket.isp, "sms"):
         result = send_sms(

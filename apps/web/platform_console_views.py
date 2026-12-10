@@ -33,7 +33,16 @@ from apps.addons.services import adjust_wallet, send_sms
 from apps.billing.models import Payment, PlanPayment, WebhookEvent
 from apps.helpdesk.models import Enquiry, Ticket
 from apps.network.models import Customer, Package, SessionEvent, Voucher
-from apps.tenants.models import AuditLog, Isp, PlatformAuditLog, Router, RouterAction, SubscriptionPlan
+from apps.tenants.models import (
+    AuditLog,
+    EmailProviderConfig,
+    Isp,
+    NotificationLog,
+    PlatformAuditLog,
+    Router,
+    RouterAction,
+    SubscriptionPlan,
+)
 from apps.web.platform_views import (
     ROLE_GROUPS,
     csv_response,
@@ -73,7 +82,9 @@ def send_password_reset(request, user) -> bool:
     try:
         from core import mailer
 
-        mailer.password_reset_email(address, business_name=business_name, reset_url=reset_url)
+        mailer.password_reset_email(
+            address, business_name=business_name, reset_url=reset_url, isp=membership.isp if membership else None
+        )
     except Exception:  # noqa: BLE001 - report plainly, never fail the page
         log.exception("platform password reset mail failed for user %s", user.pk)
         messages.error(request, "The reset email could not be sent. Try again in a few minutes.")
@@ -846,5 +857,54 @@ def audit_page(request):
             "isp_q": isp_q,
             "date_from": request.GET.get("date_from", ""),
             "date_to": request.GET.get("date_to", ""),
+        },
+    )
+
+
+# --- Notifications -------------------------------------------------------------
+
+@platform_required
+@require_GET
+def notifications_page(request):
+    from core import notifications as notification_budget
+
+    from datetime import time as dt_time
+
+    nairobi_now = notification_budget._nairobi_now()
+    day_start = timezone.make_aware(
+        timezone.datetime.combine(nairobi_now.date(), dt_time.min), timezone=notification_budget.NAIROBI
+    )
+    rows = []
+    for isp in Isp.objects.order_by("name")[:200]:
+        budget = notification_budget.budget_snapshot(isp)
+        provider = EmailProviderConfig.objects.filter(isp=isp).first()
+        rows.append(
+            {
+                "isp": isp,
+                "used": budget["isp_used"],
+                "limit": budget["isp_limit"],
+                "remaining": budget["isp_remaining"],
+                "blocked_today": budget["blocked_today"],
+                "provider": provider,
+                "provider_status": provider.status_label if provider else "Not set up",
+            }
+        )
+    blocked = NotificationLog.objects.filter(status="blocked", created_at__gte=day_start)
+    scope_counts = {}
+    for scope in blocked.values_list("scope", flat=True)[:2000]:
+        scope_counts[scope or "unknown"] = scope_counts.get(scope or "unknown", 0) + 1
+    any_budget = notification_budget.budget_snapshot(None)
+    return render(
+        request,
+        "admin/platform_notifications.html",
+        {
+            "platform_nav": "notifications",
+            "rows": rows,
+            "global_used": any_budget["global_used"],
+            "global_limit": any_budget["global_limit"],
+            "global_remaining": any_budget["global_remaining"],
+            "blocked_total": sum(scope_counts.values()),
+            "scope_counts": sorted(scope_counts.items(), key=lambda item: -item[1]),
+            "recent_blocked": blocked.select_related("isp").order_by("-created_at")[:25],
         },
     )

@@ -161,8 +161,9 @@
   </form>
   <form method="post" action="{% url 'panel:sms_test' %}" style="margin-top:12px" data-busy="Sending test SMS">
     {% csrf_token %}
-    <button class="btn btn--quiet btn--sm" type="submit">Send test SMS</button>
+    <button class="btn btn--quiet btn--sm" type="submit" {% if sms_test_block_reason %}disabled aria-disabled="true" aria-describedby="sms-test-block-reason"{% endif %}>Send test SMS</button>
   </form>
+  {% if sms_test_block_reason %}<p class="small" id="sms-test-block-reason" style="margin:8px 0 0">{{ sms_test_block_reason }}</p>{% endif %}
   {% if provider.last_tested_at %}
     <p class="small" style="margin-top:8px">
       Last test: {% if provider.last_test_ok %}passed{% else %}failed{% endif %}{% if provider.last_test_error %} - {{ provider.last_test_error }}{% endif %}

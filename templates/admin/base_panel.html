@@ -30,6 +30,7 @@
           {% if request.membership.role == "owner" %}
             <a href="/admin/team/" {% if active_nav == "team" %}aria-current="page"{% endif %}>Team</a>
             <a href="/admin/sms/" {% if active_nav == "sms" %}aria-current="page"{% endif %}>SMS</a>
+            <a href="/admin/notifications/" {% if active_nav == "notifications" %}aria-current="page"{% endif %}>Notifications</a>
             <a href="/admin/settings/" {% if active_nav == "settings" %}aria-current="page"{% endif %}>Settings</a>
           {% endif %}
         </nav>

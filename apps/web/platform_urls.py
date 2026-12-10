@@ -34,6 +34,7 @@ urlpatterns = [
     path("providers/<uuid:config_id>/toggle/", platform_console_views.provider_toggle, name="provider_toggle"),
     # Health, payments, users, audit
     path("health/", platform_console_views.health_page, name="health"),
+    path("notifications/", platform_console_views.notifications_page, name="notifications"),
     path("payments/", platform_console_views.payments_page, name="payments"),
     path("users/", platform_console_views.users_page, name="users"),
     # Auth users carry ObjectId keys on MongoDB, so these stay <str:>.

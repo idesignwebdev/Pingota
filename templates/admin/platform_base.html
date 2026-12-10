@@ -15,6 +15,7 @@
       <a href="{% url 'platform:addons' %}" {% if platform_nav == "addons" %}aria-current="page"{% endif %}>Add-ons</a>
       <a href="{% url 'platform:sms' %}" {% if platform_nav == "sms" %}aria-current="page"{% endif %}>SMS</a>
       <a href="{% url 'platform:health' %}" {% if platform_nav == "health" %}aria-current="page"{% endif %}>Platform health</a>
+      <a href="{% url 'platform:notifications' %}" {% if platform_nav == "notifications" %}aria-current="page"{% endif %}>Notifications</a>
       <a href="{% url 'platform:ai' %}" {% if platform_nav == "ai" %}aria-current="page"{% endif %}>Quick help</a>
       <a href="{% url 'platform:payments' %}" {% if platform_nav == "payments" %}aria-current="page"{% endif %}>Payments</a>
       <a href="{% url 'platform:users' %}" {% if platform_nav == "users" %}aria-current="page"{% endif %}>Users</a>

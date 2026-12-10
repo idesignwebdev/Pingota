@@ -10,7 +10,17 @@ state, fixing a payment key. Two rules apply throughout:
 """
 from django.contrib import admin, messages
 
-from .models import Isp, MpesaConfig, PaystackConfig, PlatformAuditLog, Router, SubscriptionPlan
+from .models import (
+    EmailProviderConfig,
+    Isp,
+    MpesaConfig,
+    NotificationLog,
+    NotificationPolicy,
+    PaystackConfig,
+    PlatformAuditLog,
+    Router,
+    SubscriptionPlan,
+)
 
 admin.site.site_header = "Pingota - platform"
 admin.site.site_title = "Pingota platform"
@@ -145,6 +155,34 @@ class MpesaConfigAdmin(admin.ModelAdmin):
     @admin.display(description="Secrets")
     def secret_state(self, obj):
         have = [name for name, value in (("secret", obj.consumer_secret), ("passkey", obj.passkey)) if value]
+        return f"{MASKED} ({', '.join(have)})" if have else "not set"
+
+
+@admin.register(NotificationPolicy)
+class NotificationPolicyAdmin(admin.ModelAdmin):
+    list_display = ("isp", "daily_limit", "own_provider_daily_limit", "recipient_daily_limit", "updated_at")
+    search_fields = ("isp__name", "isp__slug")
+
+
+@admin.register(NotificationLog)
+class NotificationLogAdmin(admin.ModelAdmin):
+    list_display = ("isp", "channel", "classification", "status", "scope", "provider", "created_at")
+    list_filter = ("channel", "classification", "status", "scope")
+    search_fields = ("isp__name", "recipient_hash")
+    readonly_fields = tuple(field.name for field in NotificationLog._meta.fields)
+
+
+@admin.register(EmailProviderConfig)
+class EmailProviderConfigAdmin(admin.ModelAdmin):
+    list_display = ("isp", "provider", "enabled", "healthy", "from_email", "last_success_at")
+    list_filter = ("provider", "enabled", "healthy")
+    search_fields = ("isp__name", "from_email", "smtp_host")
+    exclude = ("password", "api_key")  # encrypted at rest; never a form field
+    readonly_fields = ("secret_state", "last_tested_at", "last_test_ok", "last_success_at", "last_error")
+
+    @admin.display(description="Secrets")
+    def secret_state(self, obj):
+        have = [name for name, value in (("password", obj.password), ("api_key", obj.api_key)) if value]
         return f"{MASKED} ({', '.join(have)})" if have else "not set"
 
 

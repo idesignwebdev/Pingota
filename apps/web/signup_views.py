@@ -57,6 +57,7 @@ def _confirm_mail(
     portal_url: str,
     contact_name: str = "",
     email: str = "",
+    isp=None,
 ) -> None:
     """Send a confirmation link. Never raises; a mail fault must not lose a signup."""
     from core import mailer
@@ -70,6 +71,7 @@ def _confirm_mail(
             portal_url=portal_url,
             contact_name=contact_name,
             hours=int(verification.TOKEN_LIFETIME.total_seconds() // 3600),
+            isp=isp,
         )
     except Exception:
         log.exception("Signup confirmation mail failed for user %s", user.pk)
@@ -81,6 +83,7 @@ def _send_confirmation(user, isp, signup_req) -> None:
         business_name=isp.name,
         portal_url=f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/",
         contact_name=signup_req.contact_name,
+        isp=isp,
     )
 
 
@@ -111,6 +114,7 @@ def _resend_for_existing(user, email: str = "") -> int:
         business_name=isp.name if isp else "Pingota",
         portal_url=f"{settings.PUBLIC_BASE_URL}/portal/{isp.slug}/" if isp else "",
         email=email,
+        isp=isp,
     )
     return RESEND_COOLDOWN
 
