@@ -172,6 +172,9 @@ INSTALLED_APPS = [
     "apps.tenants",
     "apps.network",
     "apps.billing",
+    "apps.addons",
+    "apps.helpdesk",
+    "apps.assistant",
     "apps.web",
 ]
 
@@ -183,6 +186,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.helpdesk.middleware.SupportViewMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "config.middleware.PlatformAdminGuardMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -247,6 +251,11 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Support screenshots and other private uploads are served through a guarded
+# view, never by a public static path.
+MEDIA_ROOT = DATA_DIR / "media"
+MEDIA_URL = "/media/"
+
 # --- Product configuration --------------------------------------------------
 # Encryption key for stored router credentials and payment secrets. Any long
 # string; changing it invalidates stored secrets (re-enter them in Settings).
@@ -306,6 +315,60 @@ MPESA_PLATFORM_SHORTCODE = env("MPESA_PLATFORM_SHORTCODE", "")
 MPESA_PLATFORM_CONSUMER_KEY = env("MPESA_PLATFORM_CONSUMER_KEY", "")
 MPESA_PLATFORM_CONSUMER_SECRET = env("MPESA_PLATFORM_CONSUMER_SECRET", "")
 MPESA_PLATFORM_PASSKEY = env("MPESA_PLATFORM_PASSKEY", "")
+
+# --- SMS add-on -------------------------------------------------------------
+# Per-part default price is set on the Addon row by the platform owner; the
+# environment value only seeds that row. The queue is a database outbox drained
+# by the scheduler, or by Celery when a broker is deliberately deployed.
+SMS_DEFAULT_PRICE = env("SMS_DEFAULT_PRICE", "1.00")
+SMS_DEFAULT_SENDER_ID = env("SMS_DEFAULT_SENDER_ID", "PINGOTA")
+SMS_QUEUE_BACKEND = env("SMS_QUEUE_BACKEND", "scheduler")
+SMS_INLINE_DELIVERY = env_bool("SMS_INLINE_DELIVERY", True)
+SMS_MAX_ATTEMPTS = int(env("SMS_MAX_ATTEMPTS", "4"))
+SMS_RATE_PER_MINUTE = int(env("SMS_RATE_PER_MINUTE", "30"))
+SMS_DAILY_CAP_DEFAULT = int(env("SMS_DAILY_CAP_DEFAULT", "500"))
+SMS_LOW_BALANCE_THRESHOLD = env("SMS_LOW_BALANCE_THRESHOLD", "50.00")
+SMS_LIMITS_ENABLED = env_bool("SMS_LIMITS_ENABLED", True)
+SUPPORT_VIEW_MINUTES = int(env("SUPPORT_VIEW_MINUTES", "30"))
+
+# --- AI quick-help assistant ------------------------------------------------
+# The assistant can speak either protocol:
+#   anthropic -> POST /v1/messages   (Anthropic Messages API)
+#   openai    -> POST /v1/chat/completions (OpenAI-compatible gateways)
+#   auto      -> choose from AI_API_URL
+# AI_API_URL may be the full endpoint or the base URL shown by the gateway.
+# The key stays on the server and is never sent to the browser or logged.
+AI_PROTOCOL = env("AI_PROTOCOL", "auto").strip().lower()
+AI_API_URL = env("AI_API_URL", env("ANTHROPIC_API_URL", "https://api.anthropic.com/v1/messages"))
+AI_API_KEY = env("AI_API_KEY", env("ANTHROPIC_API_KEY", ""))
+AI_MODEL = env("AI_MODEL", env("ANTHROPIC_MODEL", "claude-sonnet-4-5"))
+AI_API_VERSION = env("AI_API_VERSION", "2023-06-01")
+# Anthropic-compatible gateways usually use x-api-key. For a bearer-token
+# gateway set AI_AUTH_HEADER=Authorization and AI_AUTH_SCHEME=Bearer.
+# OpenAI-compatible gateways always use Authorization: Bearer.
+AI_AUTH_HEADER = env("AI_AUTH_HEADER", "x-api-key")
+AI_AUTH_SCHEME = env("AI_AUTH_SCHEME", "")
+# Optional JSON object of extra headers required by the gateway.
+AI_EXTRA_HEADERS = env("AI_EXTRA_HEADERS", "")
+# Optional semantic retrieval over the guide. Works with OpenAI-compatible
+# /v1/embeddings. If it is unreachable, local keyword ranking is used.
+AI_EMBEDDINGS_ENABLED = env_bool("AI_EMBEDDINGS_ENABLED", False)
+AI_EMBEDDINGS_URL = env("AI_EMBEDDINGS_URL", "")
+AI_EMBEDDINGS_MODEL = env("AI_EMBEDDINGS_MODEL", "auto")
+AI_EMBEDDINGS_TIMEOUT = int(env("AI_EMBEDDINGS_TIMEOUT", "10"))
+AI_ENABLED = env_bool("AI_ENABLED", True)
+AI_MAX_MESSAGE_CHARS = int(env("AI_MAX_MESSAGE_CHARS", "1200"))
+AI_MAX_CONVERSATION_MESSAGES = int(env("AI_MAX_CONVERSATION_MESSAGES", "24"))
+AI_MAX_OUTPUT_TOKENS = int(env("AI_MAX_OUTPUT_TOKENS", "700"))
+AI_DAILY_TOKEN_BUDGET = int(env("AI_DAILY_TOKEN_BUDGET", "60000"))
+AI_RETENTION_DAYS = int(env("AI_RETENTION_DAYS", "30"))
+AI_PER_USER_PER_MINUTE = int(env("AI_PER_USER_PER_MINUTE", "12"))
+AI_PUBLIC_PER_MINUTE = int(env("AI_PUBLIC_PER_MINUTE", "6"))
+AI_PUBLIC_MAX_MESSAGE_CHARS = int(env("AI_PUBLIC_MAX_MESSAGE_CHARS", "600"))
+AI_PUBLIC_DAILY_BUDGET = int(env("AI_PUBLIC_DAILY_BUDGET", "25000"))
+AI_TOOL_ROUNDS = int(env("AI_TOOL_ROUNDS", "3"))
+AI_KNOWLEDGE_RESULTS = int(env("AI_KNOWLEDGE_RESULTS", "3"))
+AI_REQUEST_TIMEOUT = int(env("AI_REQUEST_TIMEOUT", "30"))
 
 # --- Alerts (ntfy) ----------------------------------------------------------
 # Push notifications for operator signups, router outages, plan renewals, and security events.

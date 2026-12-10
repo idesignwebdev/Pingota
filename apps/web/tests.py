@@ -900,3 +900,18 @@ class RouterInstallStateTests(TestCase):
             response, f'data-state-url="/admin/routers/{self.router.id}/state/"'
         )
         self.assertNotContains(response, "Refresh this page</a>")
+
+    def test_missing_hotspot_shows_the_install_script_again(self):
+        self.client.force_login(self.operator)
+        self.router.status = "connected"
+        self.router.last_status = "online"
+        self.router.hotspot_ok = False
+        self.router.save(update_fields=["status", "last_status", "hotspot_ok"])
+        with mock.patch(
+            "apps.web.onboarding_views.onboarding.install_script",
+            return_value="# corrected script",
+        ):
+            response = self.client.get(f"/admin/routers/{self.router.id}/")
+        self.assertContains(response, "Hotspot not running")
+        self.assertContains(response, "# corrected script")
+        self.assertContains(response, "paste the install script again")

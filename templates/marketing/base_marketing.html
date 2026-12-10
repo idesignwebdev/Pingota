@@ -10,6 +10,7 @@
         <a href="/#network">Features</a>
         <a href="/pricing/" {% if request.path == '/pricing/' %}aria-current="page" {% endif %}>Pricing</a>
         <a href="/docs/" {% if request.path == '/docs/' %}aria-current="page" {% endif %}>Docs</a>
+        <a href="/support/" {% if request.path == '/support/' %}aria-current="page" {% endif %}>Support</a>
       </nav>
     </details>
     <div class="site-header__actions">
@@ -45,6 +46,7 @@
     <nav class="footer-links" aria-label="Footer">
       <a href="/pricing/">Pricing</a>
       <a href="/docs/">Documentation</a>
+      <a href="/support/">Support</a>
       <a href="mailto:idesignweb.co.ke@gmail.com">Contact</a>
       {% if request.user.is_authenticated %}
       {% if request.user.is_superuser and not request.user.membership %}

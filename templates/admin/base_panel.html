@@ -22,10 +22,14 @@
           <a href="/admin/packages/" {% if active_nav == "packages" %}aria-current="page"{% endif %}>Packages</a>
           <a href="/admin/vouchers/" {% if active_nav == "vouchers" %}aria-current="page"{% endif %}>Vouchers</a>
           <a href="/admin/network/" {% if active_nav == "network" %}aria-current="page"{% endif %}>Network</a>
-          <a href="/admin/support/" {% if active_nav == "support" %}aria-current="page"{% endif %}>Support</a>
+          <a href="/admin/support/" {% if active_nav == "support" %}aria-current="page"{% endif %}>Customer chat</a>
+          <a href="/admin/help/" {% if active_nav == "help" %}aria-current="page"{% endif %}>
+            Help{% if help_unread_count %} <span class="badge badge--warn">{{ help_unread_count }}</span>{% endif %}
+          </a>
           <a href="/admin/revenue/" {% if active_nav == "revenue" %}aria-current="page"{% endif %}>Revenue</a>
           {% if request.membership.role == "owner" %}
             <a href="/admin/team/" {% if active_nav == "team" %}aria-current="page"{% endif %}>Team</a>
+            <a href="/admin/sms/" {% if active_nav == "sms" %}aria-current="page"{% endif %}>SMS</a>
             <a href="/admin/settings/" {% if active_nav == "settings" %}aria-current="page"{% endif %}>Settings</a>
           {% endif %}
         </nav>
@@ -35,6 +39,13 @@
 
   <main class="panel__body" id="main">
     <div class="wrap">
+      {% if support_view %}
+        <div class="alert alert--warn" role="status" style="margin-bottom:20px">
+          <strong>Read-only support view.</strong>
+          {{ support_view.tenant.name }} · {{ support_view.reason }} · ends {{ support_view.expires_at|date:"H:i" }}.
+          <a href="/platform/support/exit/?t={{ support_view.session.ticket_id }}">Exit support view</a>
+        </div>
+      {% endif %}
       {% if messages %}
         <div class="stack-8" style="margin-bottom:20px">
           {% for message in messages %}

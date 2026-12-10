@@ -1,4 +1,5 @@
 {% extends "admin/base_panel.html" %}
+{% load panel_extras %}
 {% block title %}Customers - Pingota{% endblock %}
 {% block panel %}
 <div class="page-head">
@@ -33,7 +34,7 @@
         </td>
         <td>
           {% if p.customer %}<div class="mono">{{ p.customer.mac_address }}</div>{% endif %}
-          <div class="small muted">{{ p.phone|default:"No phone" }}</div>
+          <div class="small muted">{% if p.phone %}{% if support_view_can_see_phones %}{{ p.phone }}{% else %}{{ p.phone|mask_phone }}{% endif %}{% else %}No phone{% endif %}</div>
         </td>
         <td>{{ p.package.name }}</td>
         <td>
@@ -68,7 +69,7 @@
       <tr>
         <td>
           <div class="mono">{{ row.customer.mac_address }}</div>
-          <div class="small muted">{% if row.customer.phone %}{{ row.customer.phone }}{% else %}Not captured{% endif %}</div>
+          <div class="small muted">{% if row.customer.phone %}{% if support_view_can_see_phones %}{{ row.customer.phone }}{% else %}{{ row.customer.phone|mask_phone }}{% endif %}{% else %}Not captured{% endif %}</div>
         </td>
         <td>
           {% if row.grant %}

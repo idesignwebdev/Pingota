@@ -1,0 +1,99 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}SMS - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div>
+    <h1>SMS</h1>
+    <p class="muted">Set the per-part price, comp the add-on, and adjust a tenant wallet with a reason.</p>
+  </div>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <h2 style="font-size:1.3rem; margin:0 0 8px">Price</h2>
+    <p class="small">This is charged per message part. A long message is split before it is priced.</p>
+    <form method="post" action="{% url 'platform:sms_price' %}" class="row" style="gap:12px; align-items:end; flex-wrap:wrap">
+      {% csrf_token %}
+      <div>
+        <label for="price">KES per part</label>
+        <input id="price" name="price" type="number" min="0.01" step="0.01" value="{{ addon.price }}" required>
+      </div>
+      <label class="check" style="margin-bottom:10px">
+        <input type="checkbox" name="active" {% if addon.active %}checked{% endif %}>
+        Add-on on sale
+      </label>
+      <div><button class="btn btn--primary" type="submit">Save price</button></div>
+    </form>
+  </section>
+  <aside class="card">
+    <div class="small muted">Tenants using SMS</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">{{ active_count }}</div>
+    <p class="small" style="margin:8px 0 0">Wallet float across all tenants: KES {{ wallet_total|floatformat:2 }}</p>
+  </aside>
+</div>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Tenants</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead>
+        <tr><th>Tenant</th><th>Add-on</th><th>Wallet</th><th>Comp</th><th>Adjust wallet</th></tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>
+              <strong>{{ row.isp.name }}</strong>
+              <div class="small muted">{{ row.isp.slug }} · {{ row.isp.plan_label }}</div>
+            </td>
+            <td>
+              {% if row.is_current %}<span class="badge badge--ok">Active</span>
+              {% else %}<span class="badge badge--off">{{ row.get_status_display }}</span>{% endif %}
+              <div class="small muted">{{ row.get_mode_display }}{% if row.comped %} · comped{% endif %}</div>
+            </td>
+            <td>
+              {% if row.wallet %}KES {{ row.wallet.balance|floatformat:2 }}{% else %}<span class="small muted">No wallet</span>{% endif %}
+            </td>
+            <td>
+              <form method="post" action="{% url 'platform:sms_tenant_action' row.isp.id %}" class="stack-8">
+                {% csrf_token %}
+                {% if row.is_current %}
+                  <button class="btn btn--quiet btn--sm" name="action" value="disable" type="submit">Disable</button>
+                {% else %}
+                  <button class="btn btn--secondary btn--sm" name="action" value="enable" type="submit">Enable</button>
+                  <button class="btn btn--quiet btn--sm" name="action" value="comp" type="submit">Comp</button>
+                {% endif %}
+              </form>
+            </td>
+            <td>
+              <form method="post" action="{% url 'platform:sms_wallet_adjust' row.isp.id %}" class="stack-8">
+                {% csrf_token %}
+                <input name="amount" type="number" step="0.01" placeholder="250 or -50" required style="max-width:130px">
+                <input name="reason" type="text" maxlength="200" placeholder="Reason" required>
+                <button class="btn btn--quiet btn--sm" type="submit">Apply</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="small muted">No tenant has enabled the SMS add-on yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Recent platform changes</h2>
+  <div class="stack-8">
+    {% for entry in audit %}
+      <div class="row-between small">
+        <span><strong>{{ entry.action }}</strong> · {{ entry.target }}</span>
+        <span class="muted">{{ entry.created_at|date:"d M H:i" }} · {{ entry.actor.username|default:"system" }}</span>
+      </div>
+      {% if entry.detail %}<p class="small muted" style="margin:0 0 8px">{{ entry.detail }}</p>{% endif %}
+    {% empty %}
+      <p class="small muted">No platform SMS changes yet.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

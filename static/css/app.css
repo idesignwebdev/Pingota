@@ -2304,3 +2304,37 @@ tbody tr:hover {
     animation: none !important;
   }
 }
+
+/* Support ticket thread. One tinted surface marks the platform side. */
+.thread {
+  display: grid;
+  gap: 12px;
+}
+
+.thread__msg {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--white);
+}
+
+.thread__msg--platform {
+  background: var(--cream);
+}
+
+.thread__msg--system {
+  border-style: dashed;
+  background: transparent;
+  color: var(--ink-muted);
+}
+
+.thread__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.thread__body {
+  white-space: pre-wrap;
+}

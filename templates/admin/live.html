@@ -1,4 +1,5 @@
 {% extends "admin/base_panel.html" %}
+{% load panel_extras %}
 {% block title %}Live access - Pingota{% endblock %}
 {% block panel %}
 <div class="page-head">
@@ -28,7 +29,7 @@
       <tr>
         <td>
           <div class="mono">{{ grant.customer.mac_address }}</div>
-          <div class="small muted">{{ grant.customer.phone|default:"phone not captured" }}</div>
+          <div class="small muted">{% if grant.customer.phone %}{% if support_view_can_see_phones %}{{ grant.customer.phone }}{% else %}{{ grant.customer.phone|mask_phone }}{% endif %}{% else %}phone not captured{% endif %}</div>
           <div class="mono small" style="font-weight:600; color:#14213d; margin-top:2px">{{ grant.display_support_code }}</div>
         </td>
         <td>

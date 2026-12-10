@@ -1,0 +1,123 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Quick help - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div>
+    <h1>Quick help</h1>
+    <p class="muted">Turn the assistant on or off, and set each tenant's daily token budget and retention.</p>
+  </div>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <span class="badge {% if global_enabled %}badge--ok{% else %}badge--off{% endif %}">
+      {% if global_enabled %}Assistant on{% else %}Assistant off{% endif %}
+    </span>
+    <h2 style="font-size:1.4rem; margin:12px 0 6px">Global switch</h2>
+    <p class="small" style="max-width:60ch">
+      Turning this off closes quick help for every network immediately, even where a tenant is enabled.
+      The endpoint key and URL stay in the server environment.
+    </p>
+    <form method="post" action="{% url 'platform:ai_global' %}" style="margin-top:12px">
+      {% csrf_token %}
+      <input type="hidden" name="enabled" value="{% if global_enabled %}{% else %}on{% endif %}">
+      <button class="btn {% if global_enabled %}btn--danger{% else %}btn--primary{% endif %}" type="submit">
+        {% if global_enabled %}Turn quick help off{% else %}Turn quick help on{% endif %}
+      </button>
+    </form>
+  </section>
+  <aside class="card">
+    <div class="small muted">Tokens used today</div>
+    <div style="font-family:var(--font-display); font-size:2.2rem">{{ total_tokens }}</div>
+    <p class="small" style="margin:8px 0 0">Across every tenant reply. Budgets reset at local midnight.</p>
+  </aside>
+</div>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Endpoint</h2>
+  <div class="stack-8 small">
+    <div class="row-between"><span class="muted">Protocol</span><span>{{ ai_config.protocol }}</span></div>
+    <div class="row-between"><span class="muted">URL</span><span style="word-break:break-all">{{ ai_config.url|default:"Not set" }}</span></div>
+    <div class="row-between"><span class="muted">Model</span><span>{{ ai_config.model|default:"Not set" }}</span></div>
+    <div class="row-between">
+      <span class="muted">API key</span>
+      <span class="badge {% if ai_config.key_set %}badge--ok{% else %}badge--off{% endif %}">
+        {% if ai_config.key_set %}Configured{% else %}Missing{% endif %}
+      </span>
+    </div>
+    <div class="row-between"><span class="muted">Guide embeddings</span><span>{% if ai_config.embeddings %}On{% else %}Keyword search{% endif %}</span></div>
+  </div>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Tenants</h2>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead>
+        <tr>
+          <th>Tenant</th><th>Quick help</th><th>Tokens today</th><th>Tool calls</th>
+          <th>Daily budget</th><th>Retention</th><th>Save</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>
+              <strong>{{ row.isp.name }}</strong>
+              <div class="small muted">{{ row.isp.slug }}</div>
+            </td>
+            <td>
+              <form method="post" action="{% url 'platform:ai_tenant_toggle' row.isp.id %}" class="stack-8">
+                {% csrf_token %}
+                <input type="hidden" name="enabled" value="{% if row.enabled %}{% else %}on{% endif %}">
+                {% if row.enabled %}
+                  <span class="badge badge--ok">On</span>
+                  <button class="btn btn--quiet btn--sm" type="submit">Disable</button>
+                {% else %}
+                  <span class="badge badge--off">Off</span>
+                  <button class="btn btn--secondary btn--sm" type="submit">Enable</button>
+                {% endif %}
+              </form>
+            </td>
+            <td>{{ row.tokens }}</td>
+            <td>{{ row.tool_calls }}</td>
+            <td colspan="3">
+              <form method="post" action="{% url 'platform:ai_policy_save' row.isp.id %}" class="row" style="gap:8px; flex-wrap:wrap; align-items:end">
+                {% csrf_token %}
+                <div>
+                  <label class="small" for="budget-{{ row.isp.id }}">Budget</label>
+                  <input id="budget-{{ row.isp.id }}" name="daily_token_budget" type="number" min="1000" max="10000000"
+                         value="{{ row.budget|default_if_none:'' }}" placeholder="60000" style="max-width:130px">
+                </div>
+                <div>
+                  <label class="small" for="retention-{{ row.isp.id }}">Days</label>
+                  <input id="retention-{{ row.isp.id }}" name="retention_days" type="number" min="1" max="365"
+                         value="{{ row.retention|default_if_none:'' }}" placeholder="30" style="max-width:90px">
+                </div>
+                <button class="btn btn--quiet btn--sm" type="submit">Save limits</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="small muted">No tenants yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 12px">Recent platform changes</h2>
+  <div class="stack-8">
+    {% for entry in audit %}
+      <div class="row-between small">
+        <span><strong>{{ entry.action }}</strong> · {{ entry.target }}</span>
+        <span class="muted">{{ entry.created_at|date:"d M H:i" }} · {{ entry.actor.username|default:"system" }}</span>
+      </div>
+      {% if entry.detail %}<p class="small muted" style="margin:0 0 8px">{{ entry.detail }}</p>{% endif %}
+    {% empty %}
+      <p class="small muted">No quick-help changes yet.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

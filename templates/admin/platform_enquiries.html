@@ -1,0 +1,68 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Enquiries - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div>
+    <h1>Enquiries</h1>
+    <p class="muted">Messages sent from the public support page. Reply by email, then mark the enquiry handled.</p>
+  </div>
+</div>
+
+<div class="row-between" style="flex-wrap:wrap; gap:12px; margin-bottom:16px">
+  <nav class="site-nav" aria-label="Enquiry states">
+    <a href="?status=new" {% if status == "new" %}aria-current="page"{% endif %}>New ({{ counts.new }})</a>
+    <a href="?status=handled" {% if status == "handled" %}aria-current="page"{% endif %}>Handled ({{ counts.handled }})</a>
+    <a href="?status=closed" {% if status == "closed" %}aria-current="page"{% endif %}>Closed ({{ counts.closed }})</a>
+    <a href="?status=all" {% if status == "all" %}aria-current="page"{% endif %}>All</a>
+  </nav>
+  <form method="get" class="row" style="gap:8px">
+    <input type="hidden" name="status" value="{{ status }}">
+    <label class="sr-only" for="enquiry-q">Search enquiries</label>
+    <input id="enquiry-q" name="q" value="{{ q }}" placeholder="Name, email, network, or text" style="max-width:280px">
+    <button class="btn btn--secondary btn--sm" type="submit">Search</button>
+  </form>
+</div>
+
+{% if enquiries %}
+  <div class="stack-8">
+    {% for enquiry in enquiries %}
+      <article class="card">
+        <div class="row-between" style="align-items:start; gap:16px; flex-wrap:wrap">
+          <div>
+            <h2 style="font-size:1rem; margin:0">{{ enquiry.name }}{% if enquiry.company %} · {{ enquiry.company }}{% endif %}</h2>
+            <p class="small muted" style="margin:4px 0 0">
+              <a href="mailto:{{ enquiry.email }}">{{ enquiry.email }}</a>
+              {% if enquiry.phone %} · {{ enquiry.phone }}{% endif %}
+              · {{ enquiry.created_at|date:"d M Y H:i" }}
+            </p>
+          </div>
+          <span class="badge {% if enquiry.status == 'new' %}badge--warn{% elif enquiry.status == 'handled' %}badge--ok{% else %}badge--off{% endif %}">
+            {{ enquiry.get_status_display }}
+          </span>
+        </div>
+        <p class="small" style="margin:12px 0 0; white-space:pre-wrap">{{ enquiry.message }}</p>
+        <div class="row-between" style="margin-top:12px; flex-wrap:wrap; gap:8px">
+          <span class="small muted">
+            {% if enquiry.handled_by %}Last handled by {{ enquiry.handled_by.get_username }}{% else %}Not handled yet{% endif %}
+          </span>
+          <form method="post" action="{% url 'platform:enquiry_status' enquiry.id %}" class="row" style="gap:8px">
+            {% csrf_token %}
+            <label class="sr-only" for="status-{{ enquiry.id }}">State for {{ enquiry.name }}</label>
+            <select id="status-{{ enquiry.id }}" name="status" style="max-width:150px">
+              {% for value, label in enquiry.STATUS %}
+                <option value="{{ value }}" {% if enquiry.status == value %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn--quiet btn--sm" type="submit">Save state</button>
+          </form>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card empty">
+    <h2>No {{ status|default:"new" }} enquiries</h2>
+    <p class="small">Messages from the public support page appear here. Change the filter to see handled or closed ones.</p>
+  </div>
+{% endif %}
+{% endblock %}

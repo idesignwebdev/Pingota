@@ -127,6 +127,7 @@ def install_script(router) -> str:
 
     return f"""# Pingota install — {router.isp.name} / {router.name}
 # RouterOS 7. Paste this whole block, then wait about ten seconds.
+# It creates the hotspot profile and server on the guest bridge; do not add one in Winbox first.
 # Safe to run twice: the tunnel, API user, firewall rule and captive portal are replaced.
 
 /interface/wireguard/remove [find name="pingota-wg"]
@@ -143,18 +144,18 @@ def install_script(router) -> str:
 
 /user/group/add name="pingota" policy="{API_POLICY}"
 /user/add name="{router.api_user}" group="pingota" password="{api_password}"
-/ip/service/set api address="{server_ip}/32" disabled=no
+/ip/service/set api available-from="{server_ip}/32" disabled=no
 /ip/firewall/filter/add chain=input action=accept protocol=tcp dst-port=8728 \\
   src-address="{server_ip}" comment="pingota api" place-before=0
 
+# The router serves login.html over HTTP and it redirects to the platform's
+# HTTPS portal, so no certificate is created here. A self-signed cert on the
+# router's LAN address makes browsers warn and, when signing fails, blocks the
+# hotspot profile and the hotspot itself.
 /ip hotspot/remove [find name="pingota-hs"]
 /ip hotspot/remove [find interface="{router.hotspot_interface}"]
 /ip hotspot/profile/remove [find name="pingota"]
-/certificate/remove [find name="pingota-hs-cert"]
-/certificate/add name="pingota-hs-cert" common-name="192.168.88.1" key-usage=digital-signature,key-encipherment,tls-server
-/certificate/sign pingota-hs-cert
-/certificate/set [find name="pingota-hs-cert"] trusted=yes
-/ip hotspot/profile/add name="pingota" login-by=mac,cookie,http-chap,http-pap,https ssl-certificate=pingota-hs-cert html-directory=hotspot
+/ip hotspot/profile/add name="pingota" login-by=mac,cookie,http-chap,http-pap html-directory=hotspot
 /ip hotspot/add name="pingota-hs" interface="{router.hotspot_interface}" profile="pingota" disabled=no
 /ip hotspot/walled-garden/remove [find dst-host="{panel_host}"]
 /ip hotspot/walled-garden/remove [find dst-host="*.paystack.com"]
@@ -166,7 +167,8 @@ def install_script(router) -> str:
 :delay 5
 :local pgVersion [/system/resource/get value-name=version]
 :local pgBoard [/system/identity/get value-name=name]
-/tool/fetch url=("{report}?version=" . $pgVersion . "&board=" . $pgBoard) keep-result=no; /tool/fetch url="{login_page}" dst-path="hotspot/login.html" keep-result=yes
+:local pgHotspot [:len [/ip hotspot/find name="pingota-hs" disabled=no]]
+/tool/fetch url=("{report}?version=" . $pgVersion . "&board=" . $pgBoard . "&hotspot=" . $pgHotspot) keep-result=no; /tool/fetch url="{login_page}" dst-path="hotspot/login.html" keep-result=yes
 """
 
 
@@ -188,7 +190,9 @@ def check_routeros_version(version: str) -> tuple[bool, str]:
     return True, ""
 
 
-def report_as_connected(router, version: str = "", board: str = "") -> None:
+def report_as_connected(
+    router, version: str = "", board: str = "", hotspot_up: bool | None = None
+) -> None:
     """The router called us: it applied the config and is reachable."""
     from apps.network.models import SessionEvent
 
@@ -200,6 +204,8 @@ def report_as_connected(router, version: str = "", board: str = "") -> None:
         router.routeros_version = version[:40]
     if board:
         router.board_name = board[:80]
+    if hotspot_up is not None:
+        router.hotspot_ok = hotspot_up
     router.save()
     SessionEvent.objects.create(
         isp=router.isp,
@@ -207,6 +213,14 @@ def report_as_connected(router, version: str = "", board: str = "") -> None:
         event="connected",
         detail=f"Router installed · RouterOS {router.routeros_version or 'unknown'}",
     )
+    if hotspot_up is False:
+        SessionEvent.objects.create(
+            isp=router.isp,
+            router=router,
+            event="router_error",
+            level="warn",
+            detail="Install script ran but no enabled pingota-hs hotspot was found; guests bypass the portal.",
+        )
     ok, warning = check_routeros_version(router.routeros_version)
     if not ok and warning:
         SessionEvent.objects.create(

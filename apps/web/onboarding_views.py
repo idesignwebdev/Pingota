@@ -69,7 +69,7 @@ def router_detail(request, router_id):
     isp = current_isp(request)
     router = get_object_or_404(visible_routers(request), pk=router_id)
     script, script_error = "", ""
-    if router.status != "connected":
+    if router.status != "connected" or not router.hotspot_ok:
         try:
             script = onboarding.install_script(router)
         except (ValueError, TunGuardError) as exc:
@@ -152,6 +152,8 @@ def router_report(request, token):
         return JsonResponse({"ok": False, "error": "network paused"}, status=503)
     version = (request.GET.get("version") or "")[:40]
     board = (request.GET.get("board") or "")[:80]
+    hotspot = (request.GET.get("hotspot") or "").strip()
+    hotspot_up = False if hotspot == "0" else True if hotspot == "1" else None
     try:
         mikrotik.health(router)
     except (mikrotik.RouterError, OSError, ValueError) as exc:
@@ -163,6 +165,8 @@ def router_report(request, token):
             status=503,
             content_type="text/plain",
         )
-    onboarding.report_as_connected(router, version=version, board=board)
+    onboarding.report_as_connected(
+        router, version=version, board=board, hotspot_up=hotspot_up
+    )
     log.info("router %s reported in (RouterOS %s)", router, version)
     return HttpResponse("ok\n", content_type="text/plain")

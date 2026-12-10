@@ -87,6 +87,8 @@ def tick() -> dict:
         "routers": 0,
         "webhooks_pruned": 0,
         "voucher_claims_recovered": 0,
+        "sms_delivered": 0,
+        "ai_conversations_pruned": 0,
     }
     try:
         result["expired"] = expire_due_grants()
@@ -118,6 +120,18 @@ def tick() -> dict:
         result["voucher_claims_recovered"] = recover_abandoned_claims()
     except Exception:  # noqa: BLE001
         log.exception("abandoned voucher claim recovery failed")
+    try:
+        from apps.addons.services import drain_sms_queue
+
+        result["sms_delivered"] = drain_sms_queue(limit=20)
+    except Exception:  # noqa: BLE001
+        log.exception("SMS outbox drain failed")
+    try:
+        from apps.assistant.services import purge_expired
+
+        result["ai_conversations_pruned"] = purge_expired(limit=200)
+    except Exception:  # noqa: BLE001
+        log.exception("assistant retention cleanup failed")
     return result
 
 
@@ -205,6 +219,12 @@ def start() -> None:
                 from apps.network.vouchers import recover_abandoned_claims
 
                 recover_abandoned_claims(limit=50)
+                try:
+                    from apps.addons.services import drain_sms_queue
+
+                    drain_sms_queue(limit=20)
+                except Exception:  # noqa: BLE001
+                    log.exception("SMS outbox drain failed")
                 if now - last_event_prune >= 24 * 60 * 60:
                     last_event_prune = now
                     prune_old_webhook_events()

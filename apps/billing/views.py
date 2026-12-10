@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
 from django.http import JsonResponse
@@ -18,6 +20,8 @@ from apps.billing.service import (
     settle_payment,
     settle_plan_payment,
 )
+from apps.addons.models import SMSTopup
+from apps.addons.services import fail_topup, settle_topup
 from apps.tenants.models import Isp
 
 log = logging.getLogger(__name__)
@@ -126,7 +130,6 @@ def paystack_webhook(request, isp_slug: str | None = None):
 @csrf_exempt
 @require_POST
 def mpesa_callback(request, isp_slug: str, token: str = ""):
-    import secrets
     from django.conf import settings
     from django.db.models import Q
     from core.security import get_client_ip
@@ -194,6 +197,41 @@ def mpesa_callback(request, isp_slug: str, token: str = ""):
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
 
     settle_payment(payment, provider_reference=parsed["receipt"], raw=parsed)
+    return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+@csrf_exempt
+@require_POST
+def wallet_mpesa_callback(request, reference: str, token: str = ""):
+    """Idempotent M-Pesa callback for an SMS wallet top-up."""
+    topup = SMSTopup.objects.filter(reference=reference).first()
+    if topup is None:
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+    if not (token and topup.callback_token and secrets.compare_digest(token, topup.callback_token)):
+        log.warning("wallet top-up callback rejected for %s: token mismatch", reference)
+        return JsonResponse({"ResultCode": 1, "ResultDesc": "Unauthorized"}, status=403)
+    try:
+        payload = json.loads(request.body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"ResultCode": 1, "ResultDesc": "Invalid request"})
+    parsed = mpesa.parse_callback(payload if isinstance(payload, dict) else {})
+    if str(parsed["result_code"]) != "0":
+        fail_topup(topup, parsed.get("description", "cancelled"))
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+    try:
+        amount = Decimal(str(parsed.get("amount")))
+    except (InvalidOperation, TypeError, ValueError):
+        amount = None
+    if amount is None or amount != topup.amount:
+        log.error(
+            "wallet top-up amount mismatch for %s: expected %s, got %s",
+            topup.reference,
+            topup.amount,
+            parsed.get("amount"),
+        )
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+    settle_topup(topup, receipt=parsed.get("receipt", ""), raw=parsed)
+    log.info("SMS wallet credited for %s", topup.reference)
     return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
 
 

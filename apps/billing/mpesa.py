@@ -199,6 +199,22 @@ def stk_push_platform(payment, phone: str) -> dict:
     )
 
 
+def stk_push_topup(topup, phone: str) -> dict:
+    """SMS wallet top-up, settled to the platform till."""
+    if not platform_configured():
+        raise MpesaError("M-Pesa is not configured for wallet top-ups yet.")
+    return _stk_push(
+        PlatformMpesaConfig(),
+        topup,
+        phone,
+        callback_url=(
+            f"{settings.PUBLIC_BASE_URL}/payments/wallet/mpesa/callback/"
+            f"{topup.reference}/{topup.callback_token}/"
+        ),
+        description=f"Pingota SMS credits {topup.reference}",
+    )
+
+
 def query_stk_status(payment) -> dict:
     """Query Safaricom Daraja for the status of a pending STK push."""
     cfg = getattr(payment.isp, "mpesa", None)

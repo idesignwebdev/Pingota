@@ -694,6 +694,35 @@ class OnboardingTests(TestCase):
         self.assertEqual(router.status, "connected")
         self.assertEqual(router.routeros_version, "7.15")
 
+    @mock.patch("apps.web.onboarding_views.mikrotik.health")
+    def test_report_warns_when_the_hotspot_was_not_created(self, _router_health):
+        from apps.network import onboarding
+        from apps.network.models import SessionEvent
+
+        router = Router(isp=self.isp, name="AP1")
+        onboarding.provision_identity(router)
+        router.save()
+        resp = self.client.get(
+            f"/routers/{router.install_token}/report/?version=7.25&board=hEX&hotspot=0"
+        )
+        self.assertEqual(resp.status_code, 200)
+        router.refresh_from_db()
+        self.assertEqual(router.status, "connected")
+        self.assertFalse(router.hotspot_ok)
+        self.assertTrue(
+            SessionEvent.objects.filter(
+                router=router, event="router_error", level="warn"
+            ).exists()
+        )
+
+        # A later report from the fixed script clears the warning.
+        resp = self.client.get(
+            f"/routers/{router.install_token}/report/?version=7.25&board=hEX&hotspot=1"
+        )
+        self.assertEqual(resp.status_code, 200)
+        router.refresh_from_db()
+        self.assertTrue(router.hotspot_ok)
+
     def test_unknown_token_is_rejected(self):
         self.assertEqual(self.client.get("/routers/not-a-real-token/report/").status_code, 404)
 

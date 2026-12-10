@@ -22,6 +22,11 @@ The panel is multi-tenant: one deployment serves many ISPs, and every login sees
 - **Mobile-first captive portal (`/portal/<isp-slug>/`):** Sleek card layout on Pingota's navy/amber theme with a 2-column package grid, voucher login, M-Pesa STK Push / Card checkout, and self-service session reconnect using an M-Pesa receipt, voucher, or `PG-` support code.
 - **2-step PPPoE renewal (`/portal/<isp-slug>/pppoe/`):** Existing PPPoE subscribers sign in with their username first to view their plan and pay — preventing accidental payments from walk-in guests.
 
+### Add-ons, support, and quick help
+- **Paid SMS add-on:** Platform-credit mode deducts the price per message part from a prepaid wallet topped up by M-Pesa; own-provider mode uses the ISP's Africa's Talking credentials. Sends are queued in a durable outbox, retried with backoff, refunded on failure, capped daily, and protected by a per-recipient rate limit. Provider keys are encrypted at rest and masked after saving.
+- **Support desk:** ISPs open tickets with an optional screenshot and an automatically attached context pack (plan, routers, recent errors, last payment, never keys or passwords). The platform inbox supports filters, canned replies, internal notes, assignment, and a 30-minute read-only "View as tenant" session that is audited. Phone visibility is per-ticket and opt-in.
+- **Quick help assistant:** Server-side chat that answers from a versioned guide and four read-only, tenant-scoped tools (router status, recent payment, SMS balance, recent errors). It masks phones and secrets, resists prompt injection, enforces per-user rate limits and a daily tenant token budget, and offers "Open a ticket with this conversation" when it cannot help. Global and per-tenant kill switches live under `/platform/ai/`.
+
 ---
 
 ## How the money & pricing work

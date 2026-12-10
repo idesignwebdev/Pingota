@@ -151,6 +151,10 @@ class Router(UUIDModel):
         default="bridge",
         help_text="Bridge or wireless interface the captive portal runs on",
     )
+    hotspot_ok = models.BooleanField(
+        default=True,
+        help_text="The last install report found an enabled pingota-hs hotspot",
+    )
 
     # --- onboarding -------------------------------------------------------
     status = models.CharField(max_length=12, choices=STATUS, default="pending")
@@ -421,6 +425,29 @@ class AuditLog(UUIDModel):
 
     def __str__(self):
         return f"{self.action} · {self.target or self.isp_id}"
+
+
+class PlatformAuditLog(UUIDModel):
+    """Platform-wide decisions that do not belong to one tenant (price, AI switch)."""
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="platform_audit_logs",
+    )
+    action = models.CharField(max_length=80, db_index=True)
+    target = models.CharField(max_length=120, blank=True)
+    detail = models.TextField(blank=True)
+    ip_address = models.CharField(max_length=45, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.action} · {self.target or 'platform'}"
 
 
 class RouterAction(UUIDModel):

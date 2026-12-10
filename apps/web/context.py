@@ -1,10 +1,31 @@
+import logging
+
 from django.conf import settings
 from django.utils import timezone
+
+log = logging.getLogger(__name__)
 
 
 def branding(request):
     """Values every template can rely on without a view passing them."""
     isp = getattr(request, "isp", None)
+    help_unread_count = 0
+    user = getattr(request, "user", None)
+    membership = getattr(request, "membership", None) or getattr(user, "membership", None)
+    if membership is not None and getattr(user, "is_authenticated", False):
+        try:
+            from apps.helpdesk.models import Ticket
+
+            help_unread_count = sum(
+                ticket.tenant_unread
+                for ticket in Ticket.objects.filter(isp=membership.isp)
+                .exclude(status="closed")
+                .only("id", "last_viewed_by_tenant_at")[:40]
+            )
+        except Exception:  # noqa: BLE001 - a badge must not break every page
+            log.warning("help badge count failed", exc_info=True)
+            help_unread_count = 0
+    support_view = getattr(request, "support_view", None)
     return {
         "brand_name": "Pingota",
         "brand_tagline": "Hotspot billing and network control",
@@ -12,4 +33,7 @@ def branding(request):
         "brand_color": (isp.brand_color if isp else "#1F6FEB"),
         "year": timezone.now().year,
         "currency": (isp.currency if isp else settings.PAYMENT_DEFAULT_CURRENCY),
+        "help_unread_count": help_unread_count,
+        "support_view": support_view,
+        "support_view_can_see_phones": bool(support_view and support_view.get("can_see_phones")),
     }

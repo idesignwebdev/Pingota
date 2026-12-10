@@ -1,0 +1,82 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}Help - Pingota{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>Help</h1>
+    <p class="muted">Ask Pingota support about your network, payments, or SMS add-on.</p>
+  </div>
+  <div class="row" style="gap:8px; flex-wrap:wrap">
+    {% if assistant_available %}
+      <a class="btn btn--secondary btn--sm" href="/admin/help/assistant/">Ask quick help</a>
+    {% endif %}
+    <a class="btn btn--primary btn--sm" href="{% url 'panel:help_ticket_new' %}">New ticket</a>
+  </div>
+</div>
+
+<section class="card" style="margin-bottom:24px">
+  <div class="row-between" style="flex-wrap:wrap; gap:12px">
+    <div>
+      <h2 style="font-size:1.3rem; margin:0">Tickets</h2>
+      <p class="small" style="margin:4px 0 0">
+        {% if unread %}{{ unread }} new repl{{ unread|pluralize:"y,ies" }} from Pingota.{% else %}Replies also arrive by email{% if current_isp %}{% endif %}.{% endif %}
+      </p>
+    </div>
+    <a class="small" href="{% url 'panel:help_ticket_new' %}">Open another ticket</a>
+  </div>
+
+  <div class="data-card card" style="padding:0; margin-top:16px">
+    <table>
+      <thead><tr><th>Subject</th><th>Category</th><th>Status</th><th>Last reply</th><th></th></tr></thead>
+      <tbody>
+        {% for ticket in tickets %}
+          <tr>
+            <td>
+              <a href="{% url 'panel:help_ticket' ticket.id %}"><strong>{{ ticket.subject }}</strong></a>
+              {% if ticket.tenant_unread %}<span class="badge badge--warn">{{ ticket.tenant_unread }} new</span>{% endif %}
+            </td>
+            <td>{{ ticket.get_category_display }}</td>
+            <td>
+              {% if ticket.status == "open" %}<span class="badge badge--info">Open</span>
+              {% elif ticket.status == "pending" %}<span class="badge badge--warn">Waiting on you</span>
+              {% else %}<span class="badge badge--off">Closed</span>{% endif %}
+            </td>
+            <td class="small">{{ ticket.updated_at|timesince }} ago</td>
+            <td><a class="small" href="{% url 'panel:help_ticket' ticket.id %}">Open</a></td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="5">
+              <div class="empty" style="padding:20px">
+                <h3>No tickets yet</h3>
+                <p class="small">Open a ticket when something in Pingota is not behaving as expected. Attach a screenshot if you can.</p>
+                <a class="btn btn--secondary btn--sm" href="{% url 'panel:help_ticket_new' %}">Open your first ticket</a>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="row-between" style="flex-wrap:wrap; gap:16px">
+    <div>
+      <h2 style="font-size:1.2rem; margin:0">Quick help</h2>
+      <p class="small" style="margin:4px 0 0; max-width:60ch">
+        {% if assistant_available %}
+          Ask how to set up packages, vouchers, payments, routers, or the SMS add-on. If the answer is not in the guide, open a ticket with the conversation attached.
+        {% else %}
+          The quick-help assistant is off for this network. Send a ticket and Pingota support will reply here and by email.
+        {% endif %}
+      </p>
+    </div>
+    {% if assistant_available %}
+      <a class="btn btn--secondary" href="/admin/help/assistant/">Open assistant</a>
+    {% else %}
+      <a class="btn btn--secondary" href="{% url 'panel:help_ticket_new' %}">Open a ticket</a>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

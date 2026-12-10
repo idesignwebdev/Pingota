@@ -15,9 +15,17 @@
   </div>
 </div>
 
+{% if router.status == "connected" and not router.hotspot_ok %}
+  <div class="alert alert--warn" role="status" style="margin-bottom:16px">
+    <span class="alert__label">Hotspot not running</span>
+    The tunnel is connected, but the install report found no enabled <span class="mono">pingota-hs</span> hotspot.
+    Guests bypass the portal until you paste the install script again.
+  </div>
+{% endif %}
+
 <div class="grid-lead">
   <div class="card card--span">
-    {% if router.status == "connected" %}
+    {% if router.status == "connected" and router.hotspot_ok %}
       {% if router.health_state == "online" %}
         <h3 style="margin-bottom:4px">Connected</h3>
         <p class="small">
@@ -50,7 +58,8 @@
       <h3 style="margin-bottom:4px">Step 1: Copy this into the router</h3>
       <p class="small">
         Open WinBox, then <strong>New Terminal</strong> (or SSH) on this router and paste the whole block.
-        It creates the tunnel, the captive portal on your guest network, the restricted API user, and reports back to Pingota.
+        It creates the tunnel, the restricted API user, the captive portal on your guest network, and reports back to Pingota.
+        The guest Wi-Fi network and bridge must already exist; Pingota does not create the SSID.
         Devices on <span class="mono">{{ router.hotspot_interface }}</span> must then buy a pass or be set as a hotspot bypass.
       </p>
 

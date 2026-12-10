@@ -1,0 +1,221 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}SMS - Pingota{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>SMS</h1>
+    <p class="muted">Voucher resends, payment confirmations, router alerts, and support replies from one sender identity.</p>
+  </div>
+  <a class="btn btn--secondary btn--sm" href="{% url 'panel:settings' %}">Back to settings</a>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <div class="row-between" style="align-items:flex-start; gap:16px; flex-wrap:wrap">
+      <div>
+        <span class="badge {% if enabled %}badge--ok{% else %}badge--off{% endif %}">
+          {% if enabled %}SMS enabled{% else %}SMS locked{% endif %}
+        </span>
+        <h2 style="font-size:1.5rem; margin:12px 0 6px">{% if enabled %}Messages are on{% else %}Enable SMS add-on{% endif %}</h2>
+        <p class="small" style="margin:0; max-width:58ch">
+          {% if enabled %}
+            {% if tenant_addon.mode == "platform" %}Sending from Pingota credits at KES {{ price }} per message part.
+            {% else %}Sending through your own provider. Pingota does not charge per message in this mode.{% endif %}
+          {% else %}
+            Customer texts are paused for {{ isp.name }}. Nothing is charged and no message is queued until you enable the add-on.
+          {% endif %}
+        </p>
+      </div>
+      <div style="text-align:right">
+        <div class="small muted">Wallet</div>
+        <div style="font-family:var(--font-display); font-size:2rem; line-height:1.1">KES {{ wallet.balance|floatformat:2 }}</div>
+        {% if wallet.is_low %}<span class="badge badge--warn">Below KES {{ wallet.low_balance_threshold|floatformat:0 }}</span>{% endif %}
+      </div>
+    </div>
+
+    {% if not enabled %}
+      <form method="post" action="{% url 'panel:sms_enable' %}" class="stack-8" style="margin-top:20px; max-width:520px" data-busy="Enabling SMS">
+        {% csrf_token %}
+        <div>
+          <label for="mode">How should messages be paid for?</label>
+          <select id="mode" name="mode">
+            <option value="platform">Platform credits (prepaid wallet)</option>
+            <option value="own_provider">Own provider (your Africa's Talking account)</option>
+          </select>
+        </div>
+        <div><button class="btn btn--primary" type="submit">Enable SMS add-on</button></div>
+      </form>
+    {% else %}
+      <div class="row" style="gap:8px; flex-wrap:wrap; margin-top:20px">
+        <form method="post" action="{% url 'panel:sms_disable' %}" data-confirm="Disable SMS for this network? No new messages will be sent.">
+          {% csrf_token %}
+          <button class="btn btn--danger btn--sm" type="submit">Disable SMS</button>
+        </form>
+      </div>
+    {% endif %}
+  </section>
+
+  <aside class="card">
+    <h3 style="margin-bottom:8px">Wallet</h3>
+    <p class="small">Top up with M-Pesa. Credits are used only for messages sent in platform mode.</p>
+    <form method="post" action="{% url 'panel:sms_topup' %}" class="stack-8" data-busy="Starting M-Pesa">
+      {% csrf_token %}
+      <div>
+        <label for="topup_amount">Amount (KES)</label>
+        <input id="topup_amount" name="amount" type="number" min="10" max="50000" step="1" value="500" required>
+      </div>
+      <div>
+        <label for="topup_phone">M-Pesa phone</label>
+        <input id="topup_phone" name="phone" type="tel" value="{{ isp.support_phone }}" placeholder="0712 345 678" required>
+      </div>
+      <button class="btn btn--secondary btn--block" type="submit">Top up with M-Pesa</button>
+    </form>
+    {% if topups %}
+      <hr style="border:0; border-top:1px solid var(--line); margin:16px 0">
+      <h4 style="margin:0 0 8px">Recent top-ups</h4>
+      <div class="stack-8">
+        {% for topup in topups %}
+          <div class="row-between small">
+            <span class="mono">{{ topup.reference }}</span>
+            <span>KES {{ topup.amount|floatformat:0 }} · {{ topup.get_status_display }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </aside>
+</div>
+
+{% if enabled %}
+<section class="card" style="margin-top:24px">
+  <div class="row-between" style="flex-wrap:wrap; gap:12px">
+    <div>
+      <h2 style="font-size:1.3rem; margin:0">Sending mode</h2>
+      <p class="small" style="margin:4px 0 0">Switch between prepaid credits and your own provider without losing the add-on.</p>
+    </div>
+  </div>
+  <form method="post" action="{% url 'panel:sms_mode' %}" class="grid-2" style="gap:16px; margin-top:16px; align-items:end">
+    {% csrf_token %}
+    <div>
+      <label for="send_mode">Mode</label>
+      <select id="send_mode" name="mode">
+        <option value="platform" {% if tenant_addon.mode == "platform" %}selected{% endif %}>Platform credits</option>
+        <option value="own_provider" {% if tenant_addon.mode == "own_provider" %}selected{% endif %}>Own provider</option>
+      </select>
+    </div>
+    <div>
+      <label for="sender_id">Sender ID</label>
+      <input id="sender_id" name="sender_id" type="text" maxlength="32" value="{{ tenant_addon.sender_id }}" placeholder="PINGOTA">
+    </div>
+    <div>
+      <label for="daily_cap">Daily message cap</label>
+      <input id="daily_cap" name="daily_cap" type="number" min="1" max="100000" value="{{ tenant_addon.daily_cap }}">
+    </div>
+    <div><button class="btn btn--secondary" type="submit">Save mode</button></div>
+  </form>
+</section>
+
+<section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 4px">Own provider</h2>
+  <p class="small">Only used when the mode above is Own provider. The API key is encrypted and never shown again after saving.</p>
+  <form method="post" action="{% url 'panel:sms_provider_save' %}" class="stack-16" style="margin-top:16px" data-busy="Saving provider">
+    {% csrf_token %}
+    <div class="grid-2" style="gap:16px">
+      <div>
+        <label for="provider">Provider</label>
+        <select id="provider" name="provider">
+          <option value="africastalking" {% if provider.provider == "africastalking" %}selected{% endif %}>Africa's Talking</option>
+          <option value="webhook" {% if provider.provider == "webhook" %}selected{% endif %}>Custom webhook</option>
+        </select>
+      </div>
+      <div>
+        <label for="sender">Sender ID</label>
+        <input id="sender" name="sender_id" type="text" maxlength="32" value="{{ provider.sender_id }}" placeholder="YOURBRAND">
+      </div>
+    </div>
+    <div class="grid-2" style="gap:16px">
+      <div>
+        <label for="provider_username">Africa's Talking username</label>
+        <input id="provider_username" name="username" type="text" value="{{ provider.username }}" autocomplete="off">
+      </div>
+      <div>
+        <label for="provider_key">API key {% if key_saved %}<span class="badge badge--ok">Saved</span>{% endif %}</label>
+        <input id="provider_key" name="api_key" type="password" autocomplete="new-password"
+               placeholder="{% if key_saved %}Saved, leave blank to keep{% else %}Paste the API key{% endif %}">
+      </div>
+    </div>
+    <div>
+      <label for="provider_webhook">Webhook URL (custom webhook only)</label>
+      <input id="provider_webhook" name="webhook_url" type="url" value="{{ provider.webhook_url }}" placeholder="https://sms.example.com/send">
+    </div>
+    <label class="check">
+      <input type="checkbox" name="enabled" {% if provider.enabled %}checked{% endif %}>
+      Use these credentials for this network
+    </label>
+    <div class="row" style="gap:8px; flex-wrap:wrap">
+      <button class="btn btn--secondary" type="submit">Save provider</button>
+    </div>
+  </form>
+  <form method="post" action="{% url 'panel:sms_test' %}" style="margin-top:12px" data-busy="Sending test SMS">
+    {% csrf_token %}
+    <button class="btn btn--quiet btn--sm" type="submit">Send test SMS</button>
+    <span class="small muted">Uses the network support phone as the recipient. Nothing is charged.</span>
+  </form>
+  {% if provider.last_tested_at %}
+    <p class="small" style="margin-top:8px">
+      Last test: {% if provider.last_test_ok %}passed{% else %}failed{% endif %}{% if provider.last_test_error %} - {{ provider.last_test_error }}{% endif %}
+    </p>
+  {% endif %}
+</section>
+{% endif %}
+
+<div class="grid-2" style="gap:24px; margin-top:24px; align-items:start">
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Wallet transactions</h2>
+    <div class="data-card card" style="padding:0">
+      <table>
+        <thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Balance</th><th>Reference</th></tr></thead>
+        <tbody>
+          {% for txn in transactions %}
+            <tr>
+              <td class="small">{{ txn.created_at|date:"d M H:i" }}</td>
+              <td>{{ txn.get_type_display }}</td>
+              <td>KES {{ txn.amount|floatformat:2 }}</td>
+              <td>KES {{ txn.balance_after|floatformat:2 }}</td>
+              <td class="mono small">{{ txn.reference }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="small muted">No wallet activity yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">Sent messages</h2>
+    <div class="data-card card" style="padding:0">
+      <table>
+        <thead><tr><th>Date</th><th>To</th><th>Purpose</th><th>Status</th><th>Cost</th></tr></thead>
+        <tbody>
+          {% for row in logs %}
+            <tr>
+              <td class="small">{{ row.created_at|date:"d M H:i" }}</td>
+              <td class="mono">{{ row.to }}</td>
+              <td>{{ row.purpose }}</td>
+              <td>
+                {% if row.status == "sent" %}<span class="badge badge--ok">Sent</span>
+                {% elif row.status == "failed" %}<span class="badge badge--danger">Failed{% if row.refunded_at %} · refunded{% endif %}</span>
+                {% elif row.status == "sending" %}<span class="badge badge--warn">Sending</span>
+                {% else %}<span class="badge badge--off">{{ row.get_status_display }}</span>{% endif %}
+              </td>
+              <td>{% if row.cost %}KES {{ row.cost|floatformat:2 }}{% else %}-{% endif %}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="small muted">No SMS has been queued for this network.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

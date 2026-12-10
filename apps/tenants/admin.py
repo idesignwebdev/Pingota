@@ -10,7 +10,7 @@ state, fixing a payment key. Two rules apply throughout:
 """
 from django.contrib import admin, messages
 
-from .models import Isp, MpesaConfig, PaystackConfig, Router, SubscriptionPlan
+from .models import Isp, MpesaConfig, PaystackConfig, PlatformAuditLog, Router, SubscriptionPlan
 
 admin.site.site_header = "Pingota - platform"
 admin.site.site_title = "Pingota platform"
@@ -152,3 +152,11 @@ class MpesaConfigAdmin(admin.ModelAdmin):
 class SubscriptionPlanAdmin(admin.ModelAdmin):
     list_display = ("name", "code", "monthly_price", "max_routers", "max_active_users")
     prepopulated_fields = {"code": ("name",)}
+
+
+@admin.register(PlatformAuditLog)
+class PlatformAuditLogAdmin(admin.ModelAdmin):
+    list_display = ("action", "target", "actor", "created_at")
+    list_filter = ("action",)
+    search_fields = ("action", "target", "detail", "actor__username")
+    readonly_fields = tuple(field.name for field in PlatformAuditLog._meta.fields)

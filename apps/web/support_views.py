@@ -15,6 +15,7 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import Membership
+from apps.addons.services import send_sms
 from apps.billing import mpesa
 from apps.billing.models import Payment, WebhookEvent
 from apps.billing.service import settle_payment
@@ -24,9 +25,15 @@ from apps.network.router_actions import write_audit_log
 from apps.network.support import build_customer_context, mark_agent_online
 from apps.web.admin_views import current_isp, log_staff_action, staff_required
 from core.security import enforce_request_limit
-from core.sms import send_sms
 
 log = logging.getLogger(__name__)
+
+
+def _sms_outcome(result):
+    """Accept SMSResult, or the old ``(ok, message)`` tuple used by tests."""
+    if isinstance(result, tuple):
+        return bool(result[0]), str(result[1])
+    return bool(result.ok), str(result.message)
 
 
 def _serialize_msg(msg: Message) -> dict:
@@ -148,7 +155,8 @@ def support_reply(request, conv_id):
 
     sms_note = ""
     if conv.offline_fallback and conv.phone:
-        ok, info = send_sms(conv.phone, body, isp=isp)
+        result = send_sms(isp, conv.phone, body, "chat_fallback", actor=request.user)
+        ok, info = _sms_outcome(result)
         sms_note = info
         write_audit_log(
             isp,
@@ -353,7 +361,9 @@ def support_resend_voucher(request, conv_id):
         messages.error(request, "No voucher or pass found for this customer.")
         return redirect(f"{reverse('panel:support_inbox')}?status={conv.status}&c={conv.id}")
 
-    ok, info = send_sms(phone, sms_text, isp=isp)
+    ok, info = _sms_outcome(
+        send_sms(isp, phone, sms_text, "voucher_resend", actor=request.user)
+    )
     write_audit_log(
         isp,
         request.user,

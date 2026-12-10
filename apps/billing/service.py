@@ -93,6 +93,21 @@ def settle_payment(payment: Payment, *, provider_reference: str = "", raw: dict 
                 else "Payment received. The router has not confirmed the pass yet, so the panel will retry."
             ),
         )
+    if payment.phone:
+        try:
+            from apps.addons.services import send_sms
+
+            send_sms(
+                payment.isp,
+                payment.phone,
+                (
+                    f"{payment.isp.name}: payment received for {payment.package.name}. "
+                    f"Your pass is active. Ref {payment.reference[-8:]}."
+                ),
+                "payment_confirmation",
+            )
+        except Exception as exc:  # noqa: BLE001 - a confirmation must not undo a paid pass
+            log.warning("payment confirmation SMS failed for %s: %s", payment.reference, exc)
     return payment
 
 

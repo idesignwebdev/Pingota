@@ -1,0 +1,44 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}New ticket - Pingota{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>New ticket</h1>
+    <p class="muted">Pingota support sees your plan, routers, recent errors, and last payment status. Never your keys.</p>
+  </div>
+  <a class="btn btn--secondary btn--sm" href="{% url 'panel:help_center' %}">Back to help</a>
+</div>
+
+<form method="post" enctype="multipart/form-data" class="card stack-16" style="max-width:760px" data-busy="Sending ticket">
+  {% csrf_token %}
+  <div>
+    <label for="subject">Subject</label>
+    <input id="subject" name="subject" type="text" maxlength="160" required value="{{ values.subject|default:'' }}" placeholder="Router rebooted and clients cannot log in">
+  </div>
+  <div class="grid-2" style="gap:16px">
+    <div>
+      <label for="category">Category</label>
+      <select id="category" name="category">
+        {% for value, label in categories %}
+          <option value="{{ value }}" {% if values.category == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="contact_phone">Contact phone (optional)</label>
+      <input id="contact_phone" name="contact_phone" type="tel" value="{{ values.contact_phone|default:'' }}" placeholder="0712 345 678">
+      <p class="help">Used for an SMS reply only when the SMS add-on is active. It is not shown to customers.</p>
+    </div>
+  </div>
+  <div>
+    <label for="message">What is happening?</label>
+    <textarea id="message" name="message" rows="7" maxlength="5000" required placeholder="Tell us what you expected, what happened, and which router or customer it affects.">{{ values.message|default:'' }}</textarea>
+  </div>
+  <div>
+    <label for="screenshot">Screenshot (optional)</label>
+    <input id="screenshot" name="screenshot" type="file" accept="image/png,image/jpeg,image/webp">
+    <p class="help">PNG, JPG, or WebP, up to 2 MB. Remove or crop anything private before uploading.</p>
+  </div>
+  <div><button class="btn btn--primary" type="submit">Send to Pingota</button></div>
+</form>
+{% endblock %}

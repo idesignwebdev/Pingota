@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="panel panel--workspace">
+  <div class="panel__bar">
+    <div class="wrap panel__bar-inner">
+      <a class="logo" href="/platform/sms/">Pingota platform</a>
+      <nav class="site-nav panel__nav" aria-label="Platform sections">
+        <a href="/platform/sms/" {% if platform_nav == "sms" %}aria-current="page"{% endif %}>SMS</a>
+        <a href="/platform/support/" {% if platform_nav == "support" %}aria-current="page"{% endif %}>Support</a>
+        <a href="/platform/enquiries/" {% if platform_nav == "enquiries" %}aria-current="page"{% endif %}>Enquiries</a>
+        <a href="/platform/ai/" {% if platform_nav == "ai" %}aria-current="page"{% endif %}>Quick help</a>
+        <a href="/django-admin/">Django admin</a>
+      </nav>
+      <div class="panel__account">
+        <span class="small">{{ request.user.get_username }}</span>
+        <form method="post" action="/admin/logout/">
+          {% csrf_token %}
+          <button class="btn btn--ghost btn--sm" type="submit">Sign out</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <main class="panel__body" id="main">
+    <div class="wrap">
+      {% if messages %}
+        <div class="stack-8" style="margin-bottom:20px">
+          {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert--err{% elif message.tags == 'warning' %}alert--warn{% else %}alert--ok{% endif %}"
+                 role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% block platform %}{% endblock %}
+    </div>
+  </main>
+</div>
+{% endblock %}

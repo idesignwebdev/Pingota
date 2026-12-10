@@ -14,7 +14,7 @@
       <label class="sr-only" for="router-name">Name of the new router</label>
       <input id="router-name" name="name" type="text" required maxlength="80" placeholder="Name of the router (e.g. Main office)">
       <label class="sr-only" for="router-interface">Guest bridge for the Wi-Fi</label>
-      <input id="router-interface" name="hotspot_interface" type="text" maxlength="60" placeholder="Wi-Fi bridge (leave blank for default: bridge)">
+      <input id="router-interface" name="hotspot_interface" type="text" maxlength="60" placeholder="Bridge carrying the guest Wi-Fi (default: bridge)">
       <button class="btn btn--primary btn--sm" type="submit">Add router</button>
     </form>
     {% endif %}
@@ -66,6 +66,9 @@
       {% if card.router.snapshot_at %} · Snapshot last updated {{ card.router.snapshot_at|timesince }} ago{% endif %}
       {% if card.router.health_state == "offline" and card.router.snapshot_at %}
         <span class="badge badge--warn" style="margin-left:6px">Stale snapshot</span>
+      {% endif %}
+      {% if not card.router.hotspot_ok %}
+        <span class="badge badge--warn" style="margin-left:6px">Hotspot not running</span>
       {% endif %}
       {% if card.router.last_status and card.router.last_status != "online" %}
         <details class="event-detail">

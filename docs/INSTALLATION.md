@@ -181,15 +181,97 @@ Tips:
   in a small background thread pool and can never block a request or the scheduler; failures are
   logged, never raised.
 
+### SMS add-on and quick help (optional)
+
+The SMS add-on needs no server-wide provider key: each ISP either tops up the platform wallet
+(paid per message part) or saves its own Africa's Talking credentials in **Settings → SMS**.
+Platform pricing and wallet credits are managed at `/platform/sms/`. Limits come from
+`SMS_DEFAULT_PRICE`, `SMS_DEFAULT_SENDER_ID`, `SMS_MAX_ATTEMPTS`, `SMS_RATE_PER_MINUTE`,
+`SMS_DAILY_CAP_DEFAULT`, and `SMS_LOW_BALANCE_THRESHOLD`.
+
+Quick help is off until an endpoint key is set. It accepts either the Anthropic Messages API or
+any OpenAI-compatible gateway; `AI_PROTOCOL=auto` reads the URL. The guide is searched locally by
+default, with optional embeddings:
+
+```dotenv
+# Any OpenAI-compatible gateway (a hosted gateway example)
+AI_PROTOCOL=openai
+AI_API_URL=https://base.provider.com/v1
+AI_API_KEY=<unified gateway key>
+AI_MODEL=auto
+AI_EMBEDDINGS_ENABLED=true
+AI_EMBEDDINGS_MODEL=auto
+
+# Or the Anthropic Messages API
+# AI_PROTOCOL=anthropic
+# AI_API_URL=https://api.anthropic.com/v1/messages
+# AI_MODEL=claude-sonnet-4-5
+```
+
+Global and per-tenant switches, daily token budgets, retention, and usage live at `/platform/ai/`.
+`AI_ENABLED=false` disables the assistant for the whole deployment; `AI_DAILY_TOKEN_BUDGET`,
+`AI_RETENTION_DAYS`, `AI_PER_USER_PER_MINUTE`, `AI_MAX_MESSAGE_CHARS`, and
+`AI_MAX_CONVERSATION_MESSAGES` set the defaults. Conversations past retention are deleted by the
+scheduler.
+
 ---
 
 ## 4. Add a router
 
-1. In the panel go to **Network → Add router**, name it after the place it serves.
+Pingota automates the tunnel, the API user and the captive portal. It does **not** create the
+router's Wi-Fi network, bridge, DHCP or NAT. Those are one-time router basics and depend on the
+model and the site, so do them in Winbox first.
+
+### Guest network and Wi-Fi (one-time)
+
+Most MikroTik home routers already have a bridge, DHCP and a Wi-Fi network from the factory
+configuration. You only need to confirm them and set your own SSID and password.
+
+1. Update RouterOS to 7.24.6 or newer.
+2. Confirm the guest bridge contains the Wi-Fi interfaces and the guest Ethernet ports, and not the
+   WAN/uplink:
+
+   ```routeros
+   /interface bridge port print
+   ```
+
+   The Wi-Fi interfaces are `wifi1`, `wifi2` on newer routers or `wlan1`, `wlan2` on older ones. If
+   one is missing from the bridge, add it:
+
+   ```routeros
+   /interface bridge port add bridge=bridge interface=wifi1
+   ```
+
+3. Confirm the bridge has an address, a DHCP server and NAT. The factory defaults are usually
+   `192.168.88.1/24` with a DHCP server on `bridge` and a masquerade rule on the WAN. If you build it
+   from scratch, adjust these to your LAN:
+
+   ```routeros
+   /ip address add address=192.168.88.1/24 interface=bridge
+   /ip pool add name=guest-dhcp ranges=192.168.88.10-192.168.88.254
+   /ip dhcp-server add name=guest-dhcp interface=bridge address-pool=guest-dhcp disabled=no
+   /ip dhcp-server network add address=192.168.88.0/24 gateway=192.168.88.1 dns-server=1.1.1.1,8.8.8.8
+   /ip firewall nat add chain=srcnat out-interface=ether1 action=masquerade
+   ```
+
+4. Set the Wi-Fi SSID and a WPA2/WPA3 password in Winbox → **WiFi** (or **Wireless**). Do this on
+   each radio you want guests to use.
+5. Join the SSID from a phone and confirm it gets an address and internet. The hotspot replaces this
+   open access with the paywall later.
+6. Note the bridge name. You enter it when adding the router, and the hotspot attaches there.
+
+If the router has no Wi-Fi radio, connect a normal access point to a guest port in that same bridge.
+The hotspot covers every device behind the bridge.
+
+### Add the router to Pingota
+
+1. In the panel go to **Network → Add router**, name it after the place it serves, and enter the
+   guest bridge from above (leave blank for `bridge`).
 2. Open the router page and press **Copy** on the script.
 3. On the router: WinBox → **New Terminal** (or SSH), paste the whole block, press Enter.
 4. Within about ten seconds the page changes from *Waiting for install* to **Connected**, showing the
-   RouterOS version and board name.
+   RouterOS version and board name. If the report says the hotspot is missing, the script shows
+   again so you can correct the bridge name and paste it.
 
 Before showing the script, Pingota registers the router's public key and tunnel address with TunGuard.
 The script then installs the matching private key and:
@@ -200,7 +282,7 @@ The script then installs the matching private key and:
 | `/ip/address/add` | Assigns the router's unique tunnel address |
 | `/interface/wireguard/peers/add` | Points at the TunGuard server key and public endpoint |
 | `/user/group/add` + `/user/add` | API user limited to `read,write,api,test`; no reboot, no policy, no sensitive |
-| `/ip/service/set api address=…/32` | API port reachable only from Pingota's tunnel address |
+| `/ip/service/set api available-from=…/32` | API port reachable only from Pingota's tunnel address |
 | `/ip/firewall/filter/add …` | Explicit accept for port 8728 from Pingota's tunnel address |
 | `/ip hotspot/…` | Captive portal on the guest bridge (see below) |
 | `/tool/fetch …report/` | Tells the panel the install worked |
@@ -210,9 +292,9 @@ moment are dropped and must sign in again.
 
 ### Captive portal
 
-The install script builds the portal, so there is nothing to create by hand. It runs on the guest
-bridge you type into **Add router** (default `bridge` — the bridge that carries your Wi-Fi, not the
-uplink) and adds:
+The install script builds the hotspot itself. It does not create the Wi-Fi network or the bridge:
+the bridge must already carry the guest Wi-Fi, and the hotspot attaches to the name you entered in
+**Add router** (default `bridge` — the bridge that carries your Wi-Fi, not the uplink). It adds:
 
 | Line | Purpose |
 | --- | --- |
@@ -227,8 +309,9 @@ prices but leaves the buy buttons disabled, which is how a page opened outside t
 treated.
 
 If the bridge name is wrong, the hotspot line answers `input does not match any value of interface`
-and the rest of the block still applies. Fix the name (regenerate credentials in the panel, then
-paste again) and check:
+and the rest of the block still applies. Correct `interface=...` in the two hotspot lines (or fix the
+router's **Guest bridge** in Platform Admin → Routers) and paste again. The tunnel does not need new
+credentials. Check:
 
 ```
 /ip hotspot print

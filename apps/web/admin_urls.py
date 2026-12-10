@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.web import admin_views, onboarding_views, plan_views, support_views, team_views, voucher_views
+from apps.web import admin_views, assistant_views, help_views, onboarding_views, plan_views, sms_views, support_views, team_views, voucher_views
 
 app_name = "panel"
 
@@ -26,6 +26,41 @@ urlpatterns = [
     path("admin/packages/<uuid:package_id>/", admin_views.package_form, name="package_edit"),
     path("admin/revenue/", admin_views.revenue, name="revenue"),
     path("admin/settings/", admin_views.settings_view, name="settings"),
+    # SMS add-on (owner)
+    path("admin/sms/", sms_views.sms_home, name="sms_home"),
+    path("admin/sms/enable/", sms_views.sms_enable, name="sms_enable"),
+    path("admin/sms/disable/", sms_views.sms_disable, name="sms_disable"),
+    path("admin/sms/mode/", sms_views.sms_mode, name="sms_mode"),
+    path("admin/sms/provider/", sms_views.sms_provider_save, name="sms_provider_save"),
+    path("admin/sms/test/", sms_views.sms_test, name="sms_test"),
+    path("admin/sms/topup/", sms_views.sms_topup, name="sms_topup"),
+    path("admin/sms/topup/<str:reference>/state/", sms_views.sms_topup_status, name="sms_topup_status"),
+    # Platform support portal (ISP side)
+    path("admin/help/", help_views.help_center, name="help_center"),
+    path("admin/help/new/", help_views.help_ticket_new, name="help_ticket_new"),
+    # Quick help assistant
+    path("admin/help/assistant/", assistant_views.assistant_home, name="assistant"),
+    path("admin/help/assistant/new/", assistant_views.assistant_new, name="assistant_new"),
+    path("admin/help/assistant/send/", assistant_views.assistant_send, name="assistant_send"),
+    path(
+        "admin/help/assistant/feedback/<uuid:message_id>/",
+        assistant_views.assistant_feedback,
+        name="assistant_feedback",
+    ),
+    path(
+        "admin/help/assistant/ticket/<uuid:conversation_id>/",
+        assistant_views.assistant_ticket,
+        name="assistant_ticket",
+    ),
+    path("admin/help/attachment/<uuid:message_id>/", help_views.help_attachment, name="help_attachment"),
+    path("admin/help/<uuid:ticket_id>/", help_views.help_ticket, name="help_ticket"),
+    path("admin/help/<uuid:ticket_id>/reply/", help_views.help_ticket_reply, name="help_ticket_reply"),
+    path("admin/help/<uuid:ticket_id>/close/", help_views.help_ticket_close, name="help_ticket_close"),
+    path(
+        "admin/help/<uuid:ticket_id>/phone-access/",
+        help_views.help_ticket_phone_access,
+        name="help_ticket_phone_access",
+    ),
     # Team (owner only)
     path("admin/team/", team_views.team, name="team"),
     path("admin/team/invite/", team_views.invite, name="team_invite"),

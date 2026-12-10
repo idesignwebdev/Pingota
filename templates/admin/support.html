@@ -1,5 +1,6 @@
 {% extends "admin/base_panel.html" %}
-{% block title %}Support Inbox - Pingota{% endblock %}
+{% load panel_extras %}
+{% block title %}Customer chat - Pingota{% endblock %}
 {% block panel %}
 <div class="page-head">
   <div>
@@ -50,6 +51,7 @@
       <div class="row-between" style="margin-bottom:12px; flex-wrap:wrap; gap:8px">
         <div>
           <h3 style="margin:0">{{ active_conv.mac_address|default:active_conv.phone|default:"Guest" }}</h3>
+          {% if active_conv.phone and not active_conv.mac_address %}<span class="small muted">{% if support_view_can_see_phones %}{{ active_conv.phone }}{% else %}{{ active_conv.phone|mask_phone }}{% endif %}</span>{% endif %}
           <span class="small muted">Status: {{ active_conv.get_status_display }}{% if active_conv.assigned_to %} · Assigned to {{ active_conv.assigned_to.username }}{% endif %}</span>
         </div>
         <div class="row" style="gap:6px; flex-wrap:wrap">
@@ -102,7 +104,7 @@
 
       <form id="agent-reply-form" method="post" action="{% url 'panel:support_reply' active_conv.id %}" class="row" style="gap:8px">
         {% csrf_token %}
-        <input id="agent-reply-input" name="body" type="text" maxlength="1000" required placeholder="{% if active_conv.offline_fallback %}Type SMS reply to {{ active_conv.phone }}...{% else %}Type your reply...{% endif %}" style="flex:1">
+        <input id="agent-reply-input" name="body" type="text" maxlength="1000" required placeholder="{% if active_conv.offline_fallback %}{% if support_view_can_see_phones %}Type SMS reply to {{ active_conv.phone }}...{% else %}Type SMS reply...{% endif %}{% else %}Type your reply...{% endif %}" style="flex:1">
         <button class="btn btn--primary btn--sm" type="submit">{% if active_conv.offline_fallback %}Send SMS{% else %}Send{% endif %}</button>
       </form>
     {% else %}

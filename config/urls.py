@@ -4,6 +4,7 @@ from django.urls import include, path, reverse_lazy
 from django.views.generic import RedirectView, TemplateView
 
 from apps.web import marketing_views, onboarding_views, signup_views
+from apps.web import public_support_views
 from apps.web.auth_views import (
     PanelLoginView,
     PanelLogoutView,
@@ -22,6 +23,13 @@ urlpatterns = [
     path("", TemplateView.as_view(template_name="marketing/home.html"), name="home"),
     path("pricing/", marketing_views.pricing, name="pricing"),
     path("docs/", TemplateView.as_view(template_name="marketing/docs.html"), name="docs"),
+    path("support/", public_support_views.support_page, name="public_support"),
+    path("support/message/", public_support_views.enquiry_submit, name="public_enquiry"),
+    path(
+        "support/quick-help/",
+        public_support_views.public_assistant_send,
+        name="public_assistant",
+    ),
     path("signup/", signup_views.signup, name="signup"),
     path("signup/resend/", signup_views.resend, name="signup_resend"),
     # The link in the confirmation email. Short and top-level so a phone mail
@@ -61,6 +69,7 @@ urlpatterns = [
         name="password_change_done",
     ),
     path("", include("apps.web.admin_urls")),
+    path("platform/", include("apps.web.platform_urls")),
     path("payments/", include("apps.billing.urls")),
     path("healthz/", health_view, name="healthz"),
     # Hosting health checks use either spelling; both must answer 200.

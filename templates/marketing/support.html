@@ -1,0 +1,192 @@
+{% extends "marketing/base_marketing.html" %}
+{% block title %}Support and quick help - Pingota{% endblock %}
+{% block description %}Ask about Pingota setup, pricing, or payments. The public assistant only knows the product guide and cannot see account data.{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap">
+    <div style="max-width:760px">
+      <h1>Support and quick help</h1>
+      <p class="lede">Ask about setup, pricing, or payments before you sign up. If you already run a Pingota panel, sign in and use Help so support can see the network context.</p>
+    </div>
+
+    {% if sent %}
+      <div class="alert alert--ok" role="status" style="margin-top:20px">
+        <span class="alert__label">Message received</span>
+        We reply by email, usually within one working day.
+      </div>
+    {% endif %}
+
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:24px; align-items:start; margin-top:24px">
+      <form id="contact" method="post" action="{% url 'public_enquiry' %}" class="card form-card stack-16" data-busy="Sending">
+        {% csrf_token %}
+        <div>
+          <h2 style="font-size:1.2rem; margin:0">Send a message</h2>
+          <p class="small muted" style="margin:6px 0 0">Tell us how many routers you run and what you want to bill.</p>
+        </div>
+
+        {% if form.non_field_errors %}
+          <div class="alert alert--err" role="alert">
+            <span class="alert__label">Check the form</span>
+            {{ form.non_field_errors.0 }}
+          </div>
+        {% endif %}
+
+        {{ form.website }}
+
+        <div class="field">
+          <label for="{{ form.name.id_for_label }}">Your name</label>
+          {{ form.name }}
+          {{ form.name.errors }}
+        </div>
+
+        <div class="field">
+          <label for="{{ form.email.id_for_label }}">Email</label>
+          {{ form.email }}
+          {{ form.email.errors }}
+        </div>
+
+        <div class="grid-2" style="gap:16px">
+          <div class="field">
+            <label for="{{ form.company.id_for_label }}">Network or company</label>
+            {{ form.company }}
+            {{ form.company.errors }}
+          </div>
+          <div class="field">
+            <label for="{{ form.phone.id_for_label }}">Phone <span class="muted">(optional)</span></label>
+            {{ form.phone }}
+            {{ form.phone.errors }}
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="{{ form.message.id_for_label }}">Message</label>
+          {{ form.message }}
+          {{ form.message.errors }}
+        </div>
+
+        <button class="btn btn--primary btn--block" type="submit">Send message</button>
+        <p class="help" style="margin:0">We use this only to reply. No account data is needed here.</p>
+      </form>
+
+      <section class="card" aria-labelledby="quick-help-heading">
+        <div class="row-between" style="align-items:start; gap:12px">
+          <div>
+            <h2 id="quick-help-heading" style="font-size:1.2rem; margin:0">Quick help</h2>
+            <p class="small muted" style="margin:6px 0 0">Public product guide only. It cannot see accounts, routers, payments, or customer data.</p>
+          </div>
+          {% if assistant_available %}
+            <span class="badge badge--ok">On</span>
+          {% else %}
+            <span class="badge badge--off">Off</span>
+          {% endif %}
+        </div>
+
+        {% if not assistant_available %}
+          <div class="alert alert--info" role="status" style="margin-top:16px">
+            <span class="alert__label">Use the form</span>
+            Quick help is off right now. Send a message and the team will reply by email.
+          </div>
+        {% else %}
+          <div id="public-assistant-log"
+               style="height:340px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:12px; background:var(--cream); margin-top:16px">
+            <div class="small" style="padding:8px 4px">
+              <p style="margin:0 0 8px"><strong>Ask about Pingota</strong></p>
+              <p class="muted" style="margin:0">For example: "What does it cost?", "Do I need a public IP?", or "How does M-Pesa settlement work?"</p>
+            </div>
+          </div>
+
+          <div id="public-assistant-typing" hidden style="margin-top:8px">
+            <span class="badge badge--info">Thinking</span>
+            <span class="small muted">Reading the public guide.</span>
+          </div>
+
+          <form id="public-assistant-form" data-url="{% url 'public_assistant' %}" class="stack-8" style="margin-top:12px" data-busy="Asking">
+            {% csrf_token %}
+            <label for="public-assistant-input" class="sr-only">Your question</label>
+            <textarea id="public-assistant-input" name="body" rows="3" maxlength="{{ assistant_max_chars }}" required
+                      placeholder="What do you want to know about Pingota?"></textarea>
+            <button class="btn btn--primary btn--block" type="submit">Ask quick help</button>
+          </form>
+
+          <p class="help" style="margin:10px 0 0">Already have a panel? <a href="{% url 'login' %}">Sign in</a> and use Help to open a ticket with network context.</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</section>
+
+{% if assistant_available %}
+<script>
+  (function () {
+    var form = document.getElementById("public-assistant-form");
+    var log = document.getElementById("public-assistant-log");
+    var input = document.getElementById("public-assistant-input");
+    var typing = document.getElementById("public-assistant-typing");
+    var button = form ? form.querySelector("button[type=submit]") : null;
+    if (!form || !log || !input || !button) return;
+
+    function scrollDown() { log.scrollTop = log.scrollHeight; }
+
+    function addMessage(role, text) {
+      var wrapper = document.createElement("div");
+      wrapper.style.marginBottom = "12px";
+      wrapper.style.textAlign = role === "user" ? "right" : "left";
+      var bubble = document.createElement("div");
+      bubble.style.display = "inline-block";
+      bubble.style.maxWidth = "86%";
+      bubble.style.padding = "10px 14px";
+      bubble.style.borderRadius = "10px";
+      bubble.style.textAlign = "left";
+      bubble.style.whiteSpace = "pre-wrap";
+      bubble.className = "small";
+      if (role === "user") {
+        bubble.style.background = "#14213D";
+        bubble.style.color = "#FBF6EC";
+      } else {
+        bubble.style.background = "#FFFFFF";
+        bubble.style.border = "1px solid var(--line)";
+        bubble.style.color = "#14213D";
+      }
+      bubble.textContent = text;
+      wrapper.appendChild(bubble);
+      log.appendChild(wrapper);
+      scrollDown();
+    }
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var text = input.value.trim();
+      if (!text) return;
+      var data = new FormData(form);
+      data.set("body", text);
+      addMessage("user", text);
+      input.value = "";
+      typing.hidden = false;
+      button.disabled = true;
+      try {
+        var response = await fetch(form.dataset.url, {
+          method: "POST",
+          body: data,
+          headers: {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}
+        });
+        var payload = await response.json();
+        if (!response.ok) {
+          addMessage("assistant", payload.error || "Quick help could not answer. Send a message and the team will reply.");
+          return;
+        }
+        addMessage("assistant", payload.reply);
+      } catch (error) {
+        addMessage("assistant", "Quick help could not be reached. Send a message and the team will reply.");
+      } finally {
+        typing.hidden = true;
+        button.disabled = false;
+        input.focus();
+      }
+    });
+
+    scrollDown();
+  })();
+</script>
+{% endif %}
+{% endblock %}

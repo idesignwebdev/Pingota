@@ -1,0 +1,228 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}Quick help - Pingota{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>Quick help</h1>
+    <p class="muted">Answers about Pingota, your routers, recent payments, SMS balance, and errors on this network.</p>
+  </div>
+  <div class="row" style="gap:8px; flex-wrap:wrap">
+    <a class="btn btn--secondary btn--sm" href="{% url 'panel:help_center' %}">Help and tickets</a>
+    {% if available %}
+      <form method="post" action="{% url 'panel:assistant_new' %}">
+        {% csrf_token %}
+        <button class="btn btn--quiet btn--sm" type="submit">New conversation</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if not available %}
+  <section class="card" style="max-width:720px">
+    <span class="badge badge--off">Quick help is off</span>
+    <h2 style="font-size:1.3rem; margin:12px 0 6px">Use a support ticket</h2>
+    <p class="small" style="margin:0 0 16px">
+      The assistant is disabled for {{ isp.name }} or the platform endpoint is not configured.
+      Pingota support reads tickets and replies here and by email.
+    </p>
+    <a class="btn btn--primary" href="{% url 'panel:help_ticket_new' %}">Open a ticket</a>
+  </section>
+{% else %}
+  <div style="display:grid; grid-template-columns:240px minmax(0,1fr); gap:16px; align-items:start">
+    <aside class="card" style="padding:12px">
+      <h2 style="font-size:1rem; margin:0 0 8px">Conversations</h2>
+      <div class="stack-8">
+        {% for row in conversations %}
+          <a href="?c={{ row.id }}"
+             class="card"
+             style="padding:10px; display:block; text-decoration:none; border-color:{% if conversation and conversation.id == row.id %}var(--orange){% else %}var(--line){% endif %}">
+            <strong class="small">{{ row.title|default:"New conversation"|truncatechars:38 }}</strong>
+            <div class="small muted" style="margin-top:4px">{{ row.updated_at|timesince }} ago</div>
+          </a>
+        {% empty %}
+          <p class="small muted">No conversations yet. Ask the first question on the right.</p>
+        {% endfor %}
+      </div>
+    </aside>
+
+    <section class="card">
+      <div id="assistant-log"
+           style="height:440px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:12px; background:var(--cream)">
+        {% for message in thread %}
+          <div class="assistant-msg" data-message-id="{{ message.id }}"
+               style="margin-bottom:12px; text-align:{% if message.role == 'user' %}right{% else %}left{% endif %}">
+            <div style="display:inline-block; max-width:82%; padding:10px 14px; border-radius:10px; text-align:left;
+                        background:{% if message.role == 'user' %}#14213D; color:#FBF6EC{% else %}#FFFFFF; border:1px solid var(--line); color:#14213D{% endif %}">
+              <div class="small" style="white-space:pre-wrap">{{ message.body|linebreaksbr }}</div>
+            </div>
+            {% if message.role == "assistant" %}
+              <div class="row" style="gap:6px; margin-top:4px">
+                <button type="button" class="btn btn--quiet btn--sm js-feedback" data-rating="up"
+                        data-url="{% url 'panel:assistant_feedback' message.id %}"
+                        {% if message.feedback.rating == "up" %}disabled aria-pressed="true"{% endif %}>Helpful</button>
+                <button type="button" class="btn btn--quiet btn--sm js-feedback" data-rating="down"
+                        data-url="{% url 'panel:assistant_feedback' message.id %}"
+                        {% if message.feedback.rating == "down" %}disabled aria-pressed="true"{% endif %}>Not helpful</button>
+              </div>
+            {% endif %}
+          </div>
+        {% empty %}
+          <div class="empty" style="padding:24px 8px">
+            <h3>Ask about this network</h3>
+            <p class="small">For example: "Why is my router offline?", "Did a payment of KES 50 settle?", or "How much SMS balance is left?".</p>
+          </div>
+        {% endfor %}
+      </div>
+
+      <div id="assistant-typing" hidden style="margin-top:8px">
+        <span class="badge badge--info">Thinking</span>
+        <span class="small muted">Checking the guide and this network's read-only data.</span>
+      </div>
+
+      <form id="assistant-form" data-url="{% url 'panel:assistant_send' %}" class="stack-8" style="margin-top:12px" data-busy="Asking">
+        {% csrf_token %}
+        <input type="hidden" name="conversation" value="{% if conversation %}{{ conversation.id }}{% endif %}">
+        <label for="assistant-input" class="sr-only">Your question</label>
+        <textarea id="assistant-input" name="body" rows="3" maxlength="1200" required
+                  placeholder="What is happening on this network?"></textarea>
+        <div class="row-between" style="flex-wrap:wrap; gap:8px">
+          <p class="help" style="margin:0">Quick help cannot change anything. It reads this network only.</p>
+          <button class="btn btn--primary btn--sm" type="submit">Ask</button>
+        </div>
+      </form>
+
+      <form id="assistant-ticket-form" method="post"
+            action="{% if conversation %}{% url 'panel:assistant_ticket' conversation.id %}{% endif %}"
+            data-template="/admin/help/assistant/ticket/__ID__/"
+            style="margin-top:12px" {% if not conversation %}hidden{% endif %}
+            data-confirm="Open a support ticket with this conversation attached?">
+        {% csrf_token %}
+        <button class="btn btn--secondary btn--sm" type="submit">Open a ticket with this conversation</button>
+      </form>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var form = document.getElementById("assistant-form");
+      var log = document.getElementById("assistant-log");
+      var input = document.getElementById("assistant-input");
+      var typing = document.getElementById("assistant-typing");
+      var button = form ? form.querySelector("button[type=submit]") : null;
+      var csrf = form ? form.querySelector("input[name=csrfmiddlewaretoken]") : null;
+      if (!form || !log || !input) return;
+
+      function scrollDown() { log.scrollTop = log.scrollHeight; }
+
+      function addMessage(role, text, messageId, feedbackUrl) {
+        var wrapper = document.createElement("div");
+        wrapper.className = "assistant-msg";
+        if (messageId) wrapper.dataset.messageId = messageId;
+        wrapper.style.marginBottom = "12px";
+        wrapper.style.textAlign = role === "user" ? "right" : "left";
+        var bubble = document.createElement("div");
+        bubble.style.display = "inline-block";
+        bubble.style.maxWidth = "82%";
+        bubble.style.padding = "10px 14px";
+        bubble.style.borderRadius = "10px";
+        bubble.style.textAlign = "left";
+        if (role === "user") {
+          bubble.style.background = "#14213D";
+          bubble.style.color = "#FBF6EC";
+        } else {
+          bubble.style.background = "#FFFFFF";
+          bubble.style.border = "1px solid var(--line)";
+          bubble.style.color = "#14213D";
+        }
+        var body = document.createElement("div");
+        body.className = "small";
+        body.style.whiteSpace = "pre-wrap";
+        body.textContent = text;
+        bubble.appendChild(body);
+        wrapper.appendChild(bubble);
+        if (role === "assistant" && feedbackUrl) {
+          var row = document.createElement("div");
+          row.className = "row";
+          row.style.gap = "6px";
+          row.style.marginTop = "4px";
+          ["up", "down"].forEach(function (rating) {
+            var rate = document.createElement("button");
+            rate.type = "button";
+            rate.className = "btn btn--quiet btn--sm js-feedback";
+            rate.dataset.rating = rating;
+            rate.dataset.url = feedbackUrl;
+            rate.textContent = rating === "up" ? "Helpful" : "Not helpful";
+            row.appendChild(rate);
+          });
+          wrapper.appendChild(row);
+        }
+        log.appendChild(wrapper);
+        scrollDown();
+      }
+
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        var text = input.value.trim();
+        if (!text) return;
+        var data = new FormData(form);
+        data.set("body", text);
+        addMessage("user", text);
+        input.value = "";
+        typing.hidden = false;
+        button.disabled = true;
+        try {
+          var response = await fetch(form.dataset.url, {
+            method: "POST",
+            body: data,
+            headers: {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}
+          });
+          var payload = await response.json();
+          if (!response.ok) {
+            addMessage("assistant", payload.error || "The assistant could not answer. Open a ticket and support will reply.");
+            return;
+          }
+          addMessage("assistant", payload.reply, payload.message_id, payload.feedback_url);
+          var hidden = form.querySelector("input[name=conversation]");
+          if (hidden && payload.conversation) hidden.value = payload.conversation;
+          var ticketForm = document.getElementById("assistant-ticket-form");
+          if (ticketForm && payload.conversation) {
+            ticketForm.hidden = false;
+            ticketForm.action = ticketForm.dataset.template.replace("__ID__", payload.conversation);
+          }
+        } catch (error) {
+          addMessage("assistant", "The assistant could not be reached. Open a ticket and support will reply.");
+        } finally {
+          typing.hidden = true;
+          button.disabled = false;
+          input.focus();
+        }
+      });
+
+      log.addEventListener("click", async function (event) {
+        var target = event.target.closest(".js-feedback");
+        if (!target || !csrf) return;
+        var data = new FormData();
+        data.append("rating", target.dataset.rating);
+        data.append("csrfmiddlewaretoken", csrf.value);
+        target.disabled = true;
+        try {
+          var response = await fetch(target.dataset.url, {
+            method: "POST",
+            body: data,
+            headers: {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}
+          });
+          if (!response.ok) {
+            target.disabled = false;
+          } else {
+            target.setAttribute("aria-pressed", "true");
+          }
+        } catch (error) {
+          target.disabled = false;
+        }
+      });
+
+      scrollDown();
+    })();
+  </script>
+{% endif %}
+{% endblock %}

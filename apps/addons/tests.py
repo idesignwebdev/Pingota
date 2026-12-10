@@ -1,0 +1,355 @@
+"""Tests for the SMS add-on: gate, wallet, retries, refunds, isolation."""
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import EmailConfirmed, Membership
+from apps.addons.models import (
+    Addon,
+    SMSLog,
+    SMSProviderConfig,
+    SMSTopup,
+    TenantAddon,
+    Wallet,
+    WalletTransaction,
+)
+from apps.addons.providers import ProviderSendResult
+from apps.addons.services import (
+    credit_wallet,
+    message_parts,
+    normalise_phone,
+    process_sms_log,
+    send_sms,
+    settle_topup,
+)
+from apps.tenants.models import Isp, PlatformAuditLog
+
+User = get_user_model()
+
+
+def make_operator(isp, username, role="owner"):
+    user = User.objects.create_user(username=username, password="Password123!", email=f"{username}@example.com")
+    EmailConfirmed.objects.create(user=user, email=user.email)
+    Membership.objects.create(user=user, isp=isp, role=role)
+    return user
+
+
+class FakeProvider:
+    def __init__(self, ok=True, message_id="msg-1", error=""):
+        self.ok = ok
+        self.message_id = message_id
+        self.error = error
+        self.calls = []
+
+    def send(self, to, text, sender_id=""):
+        self.calls.append((to, text, sender_id))
+        if self.ok:
+            return ProviderSendResult(ok=True, message="sent", message_id=self.message_id, provider="fake")
+        return ProviderSendResult(ok=False, error=self.error or "provider down", provider="fake")
+
+
+class SMSBase(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.isp = Isp.objects.create(name="Alpha Net", slug="alpha", status="active", support_phone="0712345678")
+        self.other = Isp.objects.create(name="Beta Net", slug="beta", status="active")
+        self.owner = make_operator(self.isp, "alpha-owner")
+        self.other_owner = make_operator(self.other, "beta-owner")
+        self.addon, _ = Addon.objects.update_or_create(
+            code="sms", defaults={"name": "SMS notifications", "price": Decimal("1.00"), "active": True}
+        )
+        self.tenant_addon = TenantAddon.objects.create(
+            isp=self.isp, addon=self.addon, status="active", mode="platform"
+        )
+        self.wallet = Wallet.objects.create(isp=self.isp, balance=Decimal("100.00"))
+
+    def enable_own(self, enabled=True):
+        self.tenant_addon.mode = "own_provider"
+        self.tenant_addon.save(update_fields=["mode"])
+        config = SMSProviderConfig.objects.create(
+            isp=self.isp, provider="africastalking", username="alpha", sender_id="ALPHA", enabled=enabled
+        )
+        config.set_api_key("test-key")
+        config.save()
+        return config
+
+
+class PhoneAndPartsTests(TestCase):
+    def test_phone_normalisation(self):
+        for raw in ("0712345678", "+254712345678", "254712345678", "0712 345 678", "712345678"):
+            self.assertEqual(normalise_phone(raw), "254712345678")
+        with self.assertRaises(ValueError):
+            normalise_phone("12345")
+
+    def test_parts(self):
+        self.assertEqual(message_parts("a" * 160), 1)
+        self.assertEqual(message_parts("a" * 161), 2)
+        self.assertEqual(message_parts("a" * 306), 2)
+        self.assertEqual(message_parts("a" * 307), 3)
+        self.assertEqual(message_parts("你" * 70), 1)
+        self.assertEqual(message_parts("你" * 71), 2)
+
+
+class GateTests(SMSBase):
+    def test_disabled_tenant_gets_clear_error_and_no_queue(self):
+        TenantAddon.objects.filter(pk=self.tenant_addon.pk).update(status="disabled")
+        result = send_sms(self.isp, "0712345678", "Hello", "voucher_resend")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.code, "addon_disabled")
+        self.assertIn("not enabled", result.message)
+        self.assertEqual(SMSLog.objects.count(), 0)
+
+    def test_expired_addon_is_disabled(self):
+        TenantAddon.objects.filter(pk=self.tenant_addon.pk).update(
+            expires_at=timezone.now() - timedelta(minutes=1)
+        )
+        result = send_sms(self.isp, "0712345678", "Hello", "test")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.code, "addon_disabled")
+
+    def test_own_provider_requires_configuration(self):
+        self.tenant_addon.mode = "own_provider"
+        self.tenant_addon.save(update_fields=["mode"])
+        result = send_sms(self.isp, "0712345678", "Hello", "test")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.code, "provider_missing")
+
+
+class PlatformModeTests(SMSBase):
+    @override_settings(SMS_INLINE_DELIVERY=False)
+    def test_wallet_debit_and_queue(self):
+        result = send_sms(self.isp, "0712345678", "A" * 161, "voucher_resend")
+        self.assertTrue(result.ok)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("98.00"))
+        row = SMSLog.objects.get()
+        self.assertEqual(row.parts, 2)
+        self.assertEqual(row.cost, Decimal("2.00"))
+        self.assertEqual(row.status, "queued")
+        self.assertEqual(row.mode, "platform")
+
+    @override_settings(SMS_INLINE_DELIVERY=False)
+    def test_low_balance_refuses_before_queue(self):
+        self.wallet.balance = Decimal("0.50")
+        self.wallet.save(update_fields=["balance"])
+        result = send_sms(self.isp, "0712345678", "Hello", "test")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.code, "low_balance")
+        self.assertEqual(SMSLog.objects.count(), 0)
+
+    def test_failed_send_retries_then_refunds(self):
+        result = send_sms(self.isp, "0712345678", "Hello", "test")
+        self.assertTrue(result.ok)
+        row = result.log
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("99.00"))
+
+        with override_settings(SMS_INLINE_DELIVERY=False), self.settings(SMS_MAX_ATTEMPTS=2):
+            from unittest.mock import patch
+
+            with patch("apps.addons.services.provider_for", return_value=FakeProvider(ok=False)):
+                process_sms_log(row.pk)
+                row.refresh_from_db()
+                self.assertEqual(row.status, "queued")
+                self.assertEqual(row.attempts, 1)
+                process_sms_log(row.pk)
+                row.refresh_from_db()
+        self.assertEqual(row.status, "failed")
+        self.assertIsNotNone(row.refunded_at)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("100.00"))
+        self.assertTrue(
+            WalletTransaction.objects.filter(isp=self.isp, type="refund", reference=f"sms-refund:{row.pk}").exists()
+        )
+
+    def test_success_marks_sent_with_provider_id(self):
+        result = send_sms(self.isp, "0712345678", "Hello", "test")
+        with override_settings(SMS_INLINE_DELIVERY=False):
+            from unittest.mock import patch
+
+            with patch("apps.addons.services.provider_for", return_value=FakeProvider()):
+                process_sms_log(result.log.pk)
+        result.log.refresh_from_db()
+        self.assertEqual(result.log.status, "sent")
+        self.assertEqual(result.log.provider_message_id, "msg-1")
+
+    def test_daily_cap(self):
+        self.tenant_addon.daily_cap = 1
+        self.tenant_addon.save(update_fields=["daily_cap"])
+        first = send_sms(self.isp, "0712345678", "One", "test")
+        self.assertTrue(first.ok)
+        second = send_sms(self.isp, "0712345678", "Two", "test")
+        self.assertFalse(second.ok)
+        self.assertEqual(second.code, "daily_cap")
+
+    @override_settings(SMS_RATE_PER_MINUTE=1)
+    def test_rate_limit(self):
+        self.tenant_addon.daily_cap = 100
+        self.tenant_addon.save(update_fields=["daily_cap"])
+        first = send_sms(self.isp, "0712345678", "One", "test")
+        self.assertTrue(first.ok)
+        second = send_sms(self.isp, "0712345678", "Two", "test")
+        self.assertFalse(second.ok)
+        self.assertEqual(second.code, "rate_limited")
+
+    def test_low_balance_warning_sent_once(self):
+        from unittest.mock import patch
+
+        self.wallet.balance = Decimal("51.00")
+        self.wallet.low_balance_threshold = Decimal("50.00")
+        self.wallet.save(update_fields=["balance", "low_balance_threshold"])
+        with patch("core.mailer.send_raw") as mock_mail:
+            send_sms(self.isp, "0712345678", "Hello", "test")
+            send_sms(self.isp, "0712345678", "Again", "test")
+        self.assertEqual(mock_mail.call_count, 1)
+        self.wallet.refresh_from_db()
+        self.assertIsNotNone(self.wallet.low_balance_warned_at)
+
+
+class OwnProviderTests(SMSBase):
+    def test_nothing_is_charged(self):
+        self.enable_own()
+        result = send_sms(self.isp, "0712345678", "Hello", "test")
+        self.assertTrue(result.ok)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("100.00"))
+        row = SMSLog.objects.get()
+        self.assertEqual(row.cost, Decimal("0.00"))
+        self.assertEqual(row.mode, "own_provider")
+        self.assertEqual(row.sender_id, "ALPHA")
+
+
+class TopupTests(SMSBase):
+    def test_callback_settlement_is_idempotent(self):
+        topup = SMSTopup.objects.create(
+            isp=self.isp, reference="SMS-TEST", amount=Decimal("250.00"), phone="254712345678"
+        )
+        settle_topup(topup, receipt="QK123", raw={})
+        settle_topup(topup, receipt="QK123", raw={})
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("350.00"))
+        self.assertEqual(
+            WalletTransaction.objects.filter(isp=self.isp, reference="topup:SMS-TEST").count(), 1
+        )
+        topup.refresh_from_db()
+        self.assertEqual(topup.status, "paid")
+
+    def test_wallet_callback_rejects_bad_token_and_credits_once(self):
+        topup = SMSTopup.objects.create(
+            isp=self.isp, reference="SMS-CB", amount=Decimal("100.00"), phone="254712345678"
+        )
+        bad = self.client.post(
+            reverse("payments:wallet_mpesa_callback", args=[topup.reference, "wrong"]),
+            data="{}",
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 403)
+        payload = {
+            "Body": {
+                "stkCallback": {
+                    "ResultCode": 0,
+                    "CheckoutRequestID": "checkout-1",
+                    "CallbackMetadata": {
+                        "Item": [
+                            {"Name": "Amount", "Value": 100},
+                            {"Name": "MpesaReceiptNumber", "Value": "QK999"},
+                        ]
+                    },
+                }
+            }
+        }
+        url = reverse("payments:wallet_mpesa_callback", args=[topup.reference, topup.callback_token])
+        for _ in range(2):
+            resp = self.client.post(url, data=payload, content_type="application/json")
+            self.assertEqual(resp.status_code, 200)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("200.00"))
+
+
+class SMSPageIsolationTests(SMSBase):
+    def test_owner_page_only_shows_own_wallet(self):
+        Wallet.objects.create(isp=self.other, balance=Decimal("999.00"))
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:sms_home"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "KES 100.00")
+        self.assertNotContains(resp, "999.00")
+
+    def test_other_tenant_topup_state_is_404(self):
+        topup = SMSTopup.objects.create(
+            isp=self.other, reference="SMS-OTHER", amount=Decimal("50.00"), phone="254712345678"
+        )
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:sms_topup_status", args=[topup.reference]))
+        self.assertEqual(resp.status_code, 404)
+
+    def test_staff_cannot_open_owner_billing_page(self):
+        staff = make_operator(self.isp, "alpha-staff", "staff")
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(reverse("panel:sms_home")).status_code, 403)
+
+    def test_enable_and_disable_write_audit(self):
+        self.client.force_login(self.owner)
+        self.client.post(reverse("panel:sms_disable"))
+        self.tenant_addon.refresh_from_db()
+        self.assertEqual(self.tenant_addon.status, "disabled")
+        from apps.tenants.models import AuditLog
+
+        self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="sms.disable").exists())
+        self.client.post(reverse("panel:sms_enable"), {"mode": "platform"})
+        self.tenant_addon.refresh_from_db()
+        self.assertEqual(self.tenant_addon.status, "active")
+        self.assertTrue(AuditLog.objects.filter(isp=self.isp, action="sms.enable").exists())
+
+    def test_provider_key_is_never_rendered_and_masked_after_save(self):
+        config = SMSProviderConfig.objects.create(isp=self.isp, username="alpha", enabled=True)
+        config.set_api_key("super-secret-key")
+        config.save()
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:sms_home"))
+        self.assertNotContains(resp, "super-secret-key")
+        self.assertContains(resp, "Saved")
+        self.assertNotEqual(config.api_key, "super-secret-key")
+
+
+class PlatformSMSAdminTests(SMSBase):
+    def test_tenant_user_cannot_reach_platform_page(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(reverse("platform:sms")).status_code, 404)
+
+    def test_platform_owner_can_adjust_and_audit(self):
+        admin_user = User.objects.create_superuser(
+            username="platform", email="platform@example.com", password="Password123!"
+        )
+        self.client.force_login(admin_user)
+        resp = self.client.get(reverse("platform:sms"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Alpha Net")
+        response = self.client.post(
+            reverse("platform:sms_wallet_adjust", args=[self.isp.id]),
+            {"amount": "250", "reason": "Goodwill credit"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("350.00"))
+        self.assertTrue(
+            PlatformAuditLog.objects.filter(action="sms.wallet_adjust", target=self.isp.slug).exists()
+        )
+
+    def test_set_price_writes_platform_audit(self):
+        admin_user = User.objects.create_superuser(
+            username="platform2", email="platform2@example.com", password="Password123!"
+        )
+        self.client.force_login(admin_user)
+        resp = self.client.post(reverse("platform:sms_price"), {"price": "1.25", "active": "on"})
+        self.assertEqual(resp.status_code, 302)
+        self.addon.refresh_from_db()
+        self.assertEqual(self.addon.price, Decimal("1.25"))
+        self.assertTrue(PlatformAuditLog.objects.filter(action="sms.price").exists())

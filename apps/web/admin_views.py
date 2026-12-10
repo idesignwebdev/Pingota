@@ -83,6 +83,19 @@ def panel_required(view):
     @login_required
     def wrapper(request, *args, **kwargs):
         membership = getattr(request.user, "membership", None)
+        support_view = getattr(request, "support_view", None)
+        if membership is None and support_view:
+            # Read-only platform support view: behave as a read-only member, but
+            # never grant owner/staff mutations. The middleware already blocks
+            # every non-GET request under /admin/.
+            from types import SimpleNamespace
+
+            membership = SimpleNamespace(
+                isp=support_view["tenant"],
+                role="readonly",
+                user=request.user,
+                get_role_display=lambda: "Support view (read-only)",
+            )
         request.membership = membership
         if membership is None:
             if request.user.is_superuser:
@@ -329,7 +342,6 @@ def customers(request):
             AccessGrant.objects.filter(isp=isp)
             .filter(
                 Q(support_code__icontains=clean_q)
-                | Q(id__icontains=clean_q.lower())
                 | Q(hotspot_username__icontains=clean_q.lower())
             )
             .values_list("customer_id", flat=True)

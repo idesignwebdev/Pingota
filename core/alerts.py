@@ -121,6 +121,12 @@ def notify_router_down(router, reason: str = "") -> None:
         priority="urgent",
         tags=["warning", "satellite"],
     )
+    _sms_safely(
+        router.isp,
+        router.isp.support_phone or router.isp.phone,
+        f"{router.isp.name}: router {router.name} is offline. Check power and WAN.",
+        "router_alert",
+    )
 
 
 def notify_router_up(router) -> None:
@@ -142,6 +148,18 @@ def _email_safely(function: str, *args, **kwargs) -> None:
         getattr(mailer, function)(*args, **kwargs)
     except Exception as exc:  # noqa: BLE001
         log.warning("email %s failed: %s", function, exc)
+
+
+def _sms_safely(tenant, phone: str, text: str, purpose: str) -> None:
+    """Send through the one add-on-aware SMS path; never break an alert."""
+    if not phone:
+        return
+    try:
+        from apps.addons.services import send_sms
+
+        send_sms(tenant, phone, text, purpose)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("SMS alert failed for tenant %s: %s", getattr(tenant, "pk", "?"), exc)
 
 
 def notify_security_lockout(kind: str, ip: str, count: int) -> None:
