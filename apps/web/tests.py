@@ -44,11 +44,11 @@ class AuthFlowTests(TestCase):
             username="owner", email="owner@example.com", password="owner-pass-123"
         )
 
-    def test_owner_login_redirects_to_django_admin(self):
+    def test_owner_login_redirects_to_platform_console(self):
         response = self.client.post(
             "/admin/login/", {"username": "owner", "password": "owner-pass-123"}
         )
-        self.assertRedirects(response, "/django-admin/", fetch_redirect_response=False)
+        self.assertRedirects(response, "/platform/", fetch_redirect_response=False)
 
     def test_owner_deep_link_into_django_admin_is_kept(self):
         response = self.client.post(
@@ -79,13 +79,13 @@ class AuthFlowTests(TestCase):
         self.assertContains(response, "Sign in failed")
         self.assertNotContains(response, "not-the-password")
 
-    def test_owner_direct_panel_access_redirects_to_django_admin(self):
+    def test_owner_direct_panel_access_redirects_to_platform_console(self):
         self.client.force_login(self.owner)
         for path in ("/admin/", "/admin/network/", "/admin/settings/"):
             with self.subTest(path=path):
                 response = self.client.get(path)
                 self.assertRedirects(
-                    response, "/django-admin/", fetch_redirect_response=False
+                    response, "/platform/", fetch_redirect_response=False
                 )
 
     def test_operator_with_staff_flag_cannot_open_django_admin(self):
@@ -201,9 +201,15 @@ class PanelNavigationTests(TestCase):
 
     def test_floating_help_dock_links_to_help_and_assistant(self):
         response = self.client.get("/admin/")
-        self.assertContains(response, 'class="dock"')
+        self.assertContains(response, 'class="dock"', count=1)
         self.assertContains(response, 'href="/admin/help/assistant/"')
         self.assertContains(response, 'aria-label="Quick help assistant"')
+
+    def test_marketing_pages_have_floating_help_dock(self):
+        response = self.client.get("/")
+        self.assertContains(response, 'class="dock"', count=1)
+        self.assertContains(response, 'href="/support/"')
+        self.assertContains(response, 'href="/support/#quick-help"')
 
     def test_owner_can_still_open_django_admin(self):
         owner = get_user_model().objects.create_superuser(

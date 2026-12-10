@@ -66,4 +66,25 @@
     </nav>
   </div>
 </footer>
+
+<nav class="dock" aria-label="Help shortcuts">
+  <a class="dock__btn" href="{% url 'public_support' %}" aria-label="Support"
+     {% if request.path == "/support/" %}aria-current="page"{% endif %}>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10"></circle>
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+      <line x1="12" y1="17" x2="12.01" y2="17"></line>
+    </svg>
+    <span class="dock__label" aria-hidden="true">Support</span>
+  </a>
+  <a class="dock__btn" href="{% url 'public_support' %}#quick-help" aria-label="Quick help assistant">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+      <circle cx="12" cy="11" r="0.5" fill="currentColor"></circle>
+      <circle cx="8.5" cy="11" r="0.5" fill="currentColor"></circle>
+      <circle cx="15.5" cy="11" r="0.5" fill="currentColor"></circle>
+    </svg>
+    <span class="dock__label" aria-hidden="true">Assistant</span>
+  </a>
+</nav>
 {% endblock %}
