@@ -127,6 +127,12 @@ def tick() -> dict:
     except Exception:  # noqa: BLE001
         log.exception("SMS outbox drain failed")
     try:
+        from apps.helpdesk.announcement_services import drain_deliveries
+
+        drain_deliveries(limit=20)
+    except Exception:  # noqa: BLE001
+        log.exception("announcement delivery drain failed")
+    try:
         from apps.assistant.services import purge_expired
 
         result["ai_conversations_pruned"] = purge_expired(limit=200)
@@ -225,6 +231,12 @@ def start() -> None:
                     drain_sms_queue(limit=20)
                 except Exception:  # noqa: BLE001
                     log.exception("SMS outbox drain failed")
+                try:
+                    from apps.helpdesk.announcement_services import drain_deliveries
+
+                    drain_deliveries(limit=20)
+                except Exception:  # noqa: BLE001
+                    log.exception("announcement delivery drain failed")
                 if now - last_event_prune >= 24 * 60 * 60:
                     last_event_prune = now
                     prune_old_webhook_events()

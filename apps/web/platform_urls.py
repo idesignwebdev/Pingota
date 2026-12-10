@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.web import (
     platform_ai_views,
+    platform_announcement_views,
     platform_console_views,
     platform_enquiry_views,
     platform_support_views,
@@ -88,6 +89,13 @@ urlpatterns = [
     ),
     path("support/canned/add/", platform_support_views.support_canned_create, name="support_canned_create"),
     path("enquiries/", platform_enquiry_views.enquiry_inbox, name="enquiries"),
+    # Announcements
+    path("announcements/", platform_announcement_views.announcement_list, name="announcements"),
+    path("announcements/new/", platform_announcement_views.announcement_new, name="announcement_new"),
+    path("announcements/create/", platform_announcement_views.announcement_create, name="announcement_create"),
+    path("announcements/<uuid:announcement_id>/edit/", platform_announcement_views.announcement_edit, name="announcement_edit"),
+    path("announcements/<uuid:announcement_id>/update/", platform_announcement_views.announcement_update, name="announcement_update"),
+    path("announcements/<uuid:announcement_id>/action/", platform_announcement_views.announcement_action, name="announcement_action"),
     path(
         "enquiries/<uuid:enquiry_id>/status/",
         platform_enquiry_views.enquiry_update,

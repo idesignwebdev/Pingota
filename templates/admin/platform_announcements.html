@@ -1,0 +1,78 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}Announcements - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div><h1>Announcements</h1><p class="muted">Platform notices for ISP panels, with optional email and SMS delivery.</p></div>
+  <a class="btn btn--primary btn--sm" href="{% url 'platform:announcement_new' %}">New announcement</a>
+</div>
+
+<p class="small" style="margin:0 0 16px">
+  Start from a template:
+  <a href="{% url 'platform:announcement_new' %}?template=maintenance">Planned maintenance</a> ·
+  <a href="{% url 'platform:announcement_new' %}?template=outage_resolved">Outage resolved</a> ·
+  <a href="{% url 'platform:announcement_new' %}?template=feature">New feature</a> ·
+  <a href="{% url 'platform:announcement_new' %}?template=billing">Billing notice</a>
+</p>
+
+<section class="card">
+  <form method="get" class="platform-filters">
+    <div><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+    <div>
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="">Any status</option>
+        {% for value, label in statuses %}<option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn--secondary btn--sm" type="submit">Filter</button>
+  </form>
+  <div class="data-card card" style="padding:0">
+    <table>
+      <thead><tr><th>Announcement</th><th>Status</th><th>Audience</th><th>Reach</th><th>Email / SMS</th><th>Window (Africa/Nairobi)</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          {% with announcement=row.announcement %}
+          <tr>
+            <td>
+              <strong>{{ announcement.title }}</strong>
+              <div class="small muted">{{ announcement.get_type_display }} · {{ announcement.get_severity_display }}{% if announcement.is_edited %} · Edited{% endif %}{% if announcement.pinned %} · Pinned{% endif %}</div>
+            </td>
+            <td>
+              {% if row.display_status == "published" %}<span class="badge badge--ok">Published</span>
+              {% elif row.display_status == "scheduled" %}<span class="badge badge--warn">Scheduled</span>
+              {% elif row.display_status == "ended" %}<span class="badge badge--off">Ended</span>
+              {% else %}<span class="badge badge--off">{{ announcement.get_status_display }}</span>{% endif %}
+            </td>
+            <td class="small">{{ announcement.audience_label }}</td>
+            <td class="small">{{ row.reads }} / {{ row.recipients }} read</td>
+            <td class="small">{{ row.sent }} sent · {{ row.failed }} failed</td>
+            <td class="small">
+              {% if announcement.starts_at %}{{ announcement.starts_at|date:"d M H:i" }}{% endif %}
+              {% if announcement.ends_at %} – {{ announcement.ends_at|date:"d M H:i" }}{% endif %}
+              {% if not announcement.starts_at and not announcement.ends_at %}—{% endif %}
+            </td>
+            <td>
+              <div class="row" style="gap:6px; flex-wrap:wrap">
+                <a class="btn btn--secondary btn--sm" href="{% url 'platform:announcement_edit' announcement.pk %}">Edit</a>
+                {% if announcement.status != "published" %}
+                  <form method="post" action="{% url 'platform:announcement_action' announcement.pk %}">{% csrf_token %}<input type="hidden" name="action" value="publish"><button class="btn btn--primary btn--sm" type="submit">Publish now</button></form>
+                {% endif %}
+                {% if announcement.status != "scheduled" and announcement.status != "archived" %}
+                  <form method="post" action="{% url 'platform:announcement_action' announcement.pk %}">{% csrf_token %}<input type="hidden" name="action" value="schedule"><button class="btn btn--quiet btn--sm" type="submit">Schedule</button></form>
+                {% endif %}
+                {% if announcement.status != "archived" %}
+                  <form method="post" action="{% url 'platform:announcement_action' announcement.pk %}" data-confirm="Archive this announcement? ISPs will no longer see it as active.">{% csrf_token %}<input type="hidden" name="action" value="archive"><button class="btn btn--danger btn--sm" type="submit">Archive</button></form>
+                {% endif %}
+                <form method="post" action="{% url 'platform:announcement_action' announcement.pk %}">{% csrf_token %}<input type="hidden" name="action" value="duplicate"><button class="btn btn--quiet btn--sm" type="submit">Duplicate</button></form>
+              </div>
+            </td>
+          </tr>
+          {% endwith %}
+        {% empty %}
+          <tr><td colspan="7" class="small muted">No announcements match. Create the first one.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

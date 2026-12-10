@@ -57,6 +57,11 @@ class Isp(UUIDModel):
         ),
     )
 
+    announcement_email_optout = models.BooleanField(
+        default=False,
+        help_text="When on, non-critical platform announcement emails are skipped for this network.",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

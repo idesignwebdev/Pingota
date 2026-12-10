@@ -1,0 +1,146 @@
+{% extends "admin/platform_base.html" %}
+{% block title %}{% if is_new %}New announcement{% else %}Edit announcement{% endif %} - Pingota platform{% endblock %}
+{% block platform %}
+<div class="page-head">
+  <div><h1>{% if is_new %}New announcement{% else %}Edit announcement{% endif %}</h1><p class="muted">Plain text only. Line breaks are kept; links and HTML are shown as text.</p></div>
+  <a class="btn btn--secondary btn--sm" href="{% url 'platform:announcements' %}">Back to announcements</a>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card card--lead">
+    <form method="post" action="{% if is_new %}{% url 'platform:announcement_create' %}{% else %}{% url 'platform:announcement_update' announcement.pk %}{% endif %}" class="stack-16" data-busy="Saving announcement">
+      {% csrf_token %}
+      <div>
+        <label for="ann-title">Title</label>
+        <input id="ann-title" name="title" type="text" maxlength="160" required value="{{ values.title }}">
+      </div>
+      <div>
+        <label for="ann-body">Announcement text</label>
+        <textarea id="ann-body" name="body" rows="7" maxlength="5000" required>{{ values.body }}</textarea>
+      </div>
+      <div class="grid-2" style="gap:16px">
+        <div>
+          <label for="ann-type">Type</label>
+          <select id="ann-type" name="type">
+            {% for value, label in types %}<option value="{{ value }}" {% if values.type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="ann-severity">Severity</label>
+          <select id="ann-severity" name="severity">
+            {% for value, label in severities %}<option value="{{ value }}" {% if values.severity == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label for="ann-audience">Audience</label>
+        <select id="ann-audience" name="audience_type">
+          {% for value, label in audiences %}<option value="{{ value }}" {% if values.audience_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <fieldset style="border:1px solid var(--line); padding:12px; margin:0">
+        <legend class="small">Selected ISPs (only for “Selected ISPs”)</legend>
+        <div style="max-height:180px; overflow:auto">
+          {% for isp in isps %}
+            <label class="check" style="display:block">
+              <input type="checkbox" name="audience_isps" value="{{ isp.pk }}" {% if isp.pk|stringformat:"s" in values.audience_isps %}checked{% endif %}>
+              {{ isp.name }} <span class="muted">({{ isp.slug }})</span>
+            </label>
+          {% empty %}
+            <p class="small muted" style="margin:0">No ISPs yet.</p>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <fieldset style="border:1px solid var(--line); padding:12px; margin:0">
+        <legend class="small">Plans (only for “By plan”)</legend>
+        {% for plan in plans %}
+          <label class="check" style="display:block"><input type="checkbox" name="audience_plans" value="{{ plan }}" {% if plan in values.audience_plans %}checked{% endif %}> {{ plan }}</label>
+        {% endfor %}
+      </fieldset>
+      <label class="check">
+        <input type="checkbox" name="owners_only" {% if values.owners_only %}checked{% endif %}>
+        Owners only (otherwise every panel user at those ISPs)
+      </label>
+
+      <div class="grid-2" style="gap:16px">
+        <div>
+          <label for="ann-starts">Starts at (Africa/Nairobi)</label>
+          <input id="ann-starts" name="starts_at" type="datetime-local" value="{% if values.starts_at %}{{ values.starts_at|date:'Y-m-d' }}T{{ values.starts_at|date:'H:i' }}{% endif %}">
+        </div>
+        <div>
+          <label for="ann-ends">Ends at (Africa/Nairobi, optional)</label>
+          <input id="ann-ends" name="ends_at" type="datetime-local" value="{% if values.ends_at %}{{ values.ends_at|date:'Y-m-d' }}T{{ values.ends_at|date:'H:i' }}{% endif %}">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" name="pinned" {% if values.pinned %}checked{% endif %}> Pinned</label>
+      <label class="check"><input type="checkbox" name="dismissible" {% if values.dismissible %}checked{% endif %}> ISPs can dismiss this announcement</label>
+
+      <fieldset style="border:1px solid var(--line); padding:12px; margin:0">
+        <legend class="small">Delivery channels</legend>
+        <label class="check" style="display:block"><input type="checkbox" name="channel_in_app" {% if values.channel_in_app %}checked{% endif %}> In the ISP panel (banner and bell)</label>
+        <label class="check" style="display:block"><input type="checkbox" name="channel_email" {% if values.channel_email %}checked{% endif %}> Email to each ISP’s alert recipients</label>
+        <label class="check" style="display:block"><input type="checkbox" name="channel_sms" {% if values.channel_sms %}checked{% endif %}> SMS from the platform gateway (critical announcements only, at platform cost)</label>
+      </fieldset>
+
+      <div class="row" style="gap:8px; flex-wrap:wrap">
+        {% if is_new %}
+          <button class="btn btn--secondary" type="submit" name="intent" value="draft">Save draft</button>
+          <button class="btn btn--quiet" type="submit" name="intent" value="schedule">Schedule</button>
+          <button class="btn btn--primary" type="submit" name="intent" value="publish">Publish now</button>
+        {% else %}
+          <button class="btn btn--secondary" type="submit" name="intent" value="save">Save changes</button>
+          <button class="btn btn--quiet" type="submit" name="intent" value="schedule">Schedule</button>
+          <button class="btn btn--primary" type="submit" name="intent" value="publish">Publish now</button>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  <aside class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">How ISPs will see it</h2>
+    <div style="border:1px solid var(--line); padding:16px">
+      <span class="badge badge--off" id="preview-type">{{ values.type }}</span>
+      <span class="badge badge--warn" id="preview-severity">{{ values.severity }}</span>
+      <strong id="preview-title" style="display:block; margin-top:8px">{{ values.title|default:"Announcement title" }}</strong>
+      <p class="small" id="preview-body" style="white-space:pre-line; margin:8px 0 0">{{ values.body|default:"Announcement text will appear here." }}</p>
+    </div>
+    {% if not is_new %}
+      <h3 style="margin:20px 0 8px">Email / SMS delivery</h3>
+      {% if deliveries %}
+        <div class="stack-8">
+          {% for row in deliveries %}
+            <div class="row-between small">
+              <span>{{ row.get_channel_display }} → {{ row.recipient }}</span>
+              <span>{% if row.status == "sent" %}<span class="badge badge--ok">Sent</span>{% elif row.status == "failed" %}<span class="badge badge--danger">Failed</span>{% elif row.status == "skipped" %}<span class="badge badge--off">Skipped</span>{% else %}<span class="badge badge--warn">Queued</span>{% endif %}{% if row.error %} <span class="muted">{{ row.error }}</span>{% endif %}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="small muted" style="margin:0">No email or SMS deliveries for this announcement.</p>
+      {% endif %}
+    {% endif %}
+  </aside>
+</div>
+<script>
+  (function () {
+    var title = document.getElementById('ann-title');
+    var body = document.getElementById('ann-body');
+    var type = document.getElementById('ann-type');
+    var severity = document.getElementById('ann-severity');
+    function sync() {
+      var t = document.getElementById('preview-title');
+      var b = document.getElementById('preview-body');
+      var ty = document.getElementById('preview-type');
+      var sv = document.getElementById('preview-severity');
+      if (t) t.textContent = title.value || 'Announcement title';
+      if (b) b.textContent = body.value || 'Announcement text will appear here.';
+      if (ty) ty.textContent = type.options[type.selectedIndex].text;
+      if (sv) sv.textContent = severity.options[severity.selectedIndex].text;
+    }
+    [title, body, type, severity].forEach(function (el) {
+      if (el) { el.addEventListener('input', sync); el.addEventListener('change', sync); }
+    });
+  })();
+</script>
+{% endblock %}

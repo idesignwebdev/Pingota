@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.web import admin_views, assistant_views, help_views, notification_views, onboarding_views, plan_views, sms_views, support_views, team_views, voucher_views
+from apps.web import admin_views, announcement_views, assistant_views, help_views, notification_views, onboarding_views, plan_views, sms_views, support_views, team_views, voucher_views
 
 app_name = "panel"
 
@@ -43,6 +43,11 @@ urlpatterns = [
     path("admin/notifications/email/confirm/<str:token>/", notification_views.email_ownership_confirm, name="email_ownership_confirm"),
     path("admin/notifications/email/enable/", notification_views.email_enable, name="email_enable"),
     path("admin/notifications/email/disable/", notification_views.email_disable, name="email_disable"),
+    # Platform announcements (all panel users; opt-out is owner-only)
+    path("admin/announcements/", announcement_views.announcements_home, name="announcements"),
+    path("admin/announcements/<uuid:announcement_id>/read/", announcement_views.announcement_read, name="announcement_read"),
+    path("admin/announcements/<uuid:announcement_id>/dismiss/", announcement_views.announcement_dismiss, name="announcement_dismiss"),
+    path("admin/announcements/email-optout/", announcement_views.announcement_optout, name="announcement_optout"),
     # Platform support portal (ISP side)
     path("admin/help/", help_views.help_center, name="help_center"),
     path("admin/help/new/", help_views.help_ticket_new, name="help_ticket_new"),

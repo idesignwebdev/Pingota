@@ -1,0 +1,67 @@
+{% extends "admin/base_panel.html" %}
+{% block title %}Announcements - Pingota{% endblock %}
+{% block panel %}
+<div class="page-head">
+  <div>
+    <h1>Announcements</h1>
+    <p class="muted">Notices from Pingota for {{ isp.name }}.</p>
+  </div>
+</div>
+
+{% if is_owner %}
+<section class="card" style="margin-bottom:24px">
+  <form method="post" action="{% url 'panel:announcement_optout' %}" class="stack-8">
+    {% csrf_token %}
+    <label class="check">
+      <input type="checkbox" name="email_optout" {% if email_optout %}checked{% endif %}>
+      Stop non-critical announcement emails to this network
+    </label>
+    <div><button class="btn btn--secondary btn--sm" type="submit">Save email setting</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% if rows %}
+  <div class="stack-16">
+    {% for row in rows %}
+      {% with announcement=row.announcement %}
+      <section class="card" id="announcement-{{ announcement.pk }}">
+        <div class="row-between" style="gap:12px; flex-wrap:wrap; align-items:flex-start">
+          <div>
+            <span class="badge {% if announcement.severity == "critical" %}badge--danger{% elif announcement.severity == "important" %}badge--warn{% else %}badge--off{% endif %}">{{ announcement.get_type_display }} · {{ announcement.get_severity_display }}</span>
+            {% if announcement.pinned %}<span class="badge badge--off">Pinned</span>{% endif %}
+            {% if announcement.is_edited %}<span class="badge badge--off">Edited</span>{% endif %}
+            {% if row.display_status == "scheduled" %}<span class="badge badge--warn">Scheduled</span>
+            {% elif row.display_status == "ended" or row.display_status == "archived" %}<span class="badge badge--off">{{ announcement.get_status_display }}</span>{% endif %}
+            {% if not row.read %}<span class="badge badge--warn">Unread</span>{% endif %}
+            <h2 style="font-size:1.25rem; margin:10px 0 4px">{{ announcement.title }}</h2>
+            {% if row.window %}<p class="small muted" style="margin:0 0 8px">{{ row.window }}</p>{% endif %}
+          </div>
+          <div class="row" style="gap:8px; flex-wrap:wrap">
+            {% if not row.read %}
+              <form method="post" action="{% url 'panel:announcement_read' announcement.pk %}">
+                {% csrf_token %}
+                <button class="btn btn--secondary btn--sm" type="submit">Mark as read</button>
+              </form>
+            {% endif %}
+            {% if row.can_dismiss and not row.dismissed and not support_view %}
+              <form method="post" action="{% url 'panel:announcement_dismiss' announcement.pk %}">
+                {% csrf_token %}
+                <button class="btn btn--quiet btn--sm" type="submit">Dismiss</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+        <div style="white-space:pre-line; max-width:72ch">{{ announcement.body }}</div>
+        {% if row.dismissed %}<p class="small muted" style="margin:12px 0 0">Dismissed</p>{% endif %}
+      </section>
+      {% endwith %}
+    {% endfor %}
+  </div>
+{% else %}
+<section class="card">
+  <h2 style="font-size:1.25rem; margin:0 0 8px">No announcements</h2>
+  <p class="small muted" style="margin:0">Pingota has not sent this network an announcement yet.</p>
+</section>
+{% endif %}
+{% endblock %}

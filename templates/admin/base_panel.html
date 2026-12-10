@@ -6,6 +6,29 @@
     <div class="wrap panel__bar-inner">
       <a class="logo" href="/admin/">{% include "partials/logo.svg" %} Pingota</a>
       <div class="panel__account">
+        <details class="announcement-bell" style="position:relative">
+          <summary class="btn btn--quiet btn--sm" aria-label="Announcements{% if announcement_unread_count %}, {{ announcement_unread_count }} unread{% endif %}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"></path>
+            </svg>
+            {% if announcement_unread_count %}<span class="badge badge--warn" aria-label="{{ announcement_unread_count }} unread">{{ announcement_unread_count }}</span>{% endif %}
+          </summary>
+          <div class="card" style="position:absolute; right:0; top:calc(100% + 8px); width:min(360px, 90vw); z-index:40; margin:0">
+            <strong>Announcements</strong>
+            <div class="stack-8" style="margin-top:8px">
+              {% for item in announcement_recent %}
+                <a href="/admin/announcements/#announcement-{{ item.announcement.pk }}" class="small" style="display:block">
+                  {{ item.announcement.title }}
+                  {% if not item.read %} <span class="badge badge--warn">Unread</span>{% endif %}
+                  <span class="muted"> · {{ item.announcement.get_severity_display }}</span>
+                </a>
+              {% empty %}
+                <p class="small muted" style="margin:0">No announcements yet.</p>
+              {% endfor %}
+            </div>
+            <p class="small" style="margin:12px 0 0"><a href="{% url 'panel:announcements' %}">View all announcements</a></p>
+          </div>
+        </details>
         <a class="small" href="/admin/password-change/">{% if isp %}{{ isp.name }} · {% endif %}{{ request.user.get_username }}{% if request.membership %} · {{ request.membership.get_role_display }}{% endif %}</a>
         <form method="post" action="/admin/logout/" data-busy="Signing out">
           {% csrf_token %}
@@ -27,6 +50,7 @@
             Help{% if help_unread_count %} <span class="badge badge--warn">{{ help_unread_count }}</span>{% endif %}
           </a>
           <a href="/admin/revenue/" {% if active_nav == "revenue" %}aria-current="page"{% endif %}>Revenue</a>
+          <a href="/admin/announcements/" {% if active_nav == "announcements" %}aria-current="page"{% endif %}>Announcements{% if announcement_unread_count %} <span class="badge badge--warn">{{ announcement_unread_count }}</span>{% endif %}</a>
           {% if request.membership.role == "owner" %}
             <a href="/admin/team/" {% if active_nav == "team" %}aria-current="page"{% endif %}>Team</a>
             <a href="/admin/sms/" {% if active_nav == "sms" %}aria-current="page"{% endif %}>SMS</a>
@@ -47,6 +71,7 @@
           <a href="/platform/support/exit/?t={{ support_view.session.ticket_id }}">Exit support view</a>
         </div>
       {% endif %}
+      {% include "partials/announcement_banner.html" %}
       {% include "partials/messages.html" %}
       {% block panel %}{% endblock %}
     </div>
