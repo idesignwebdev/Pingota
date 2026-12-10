@@ -2040,6 +2040,95 @@ tbody tr:hover {
   margin-top: var(--space-5);
 }
 
+/* Floating help dock (panel pages): small fixed shortcuts, bottom-right. */
+.dock {
+  position: fixed;
+  right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dock__btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--navy);
+  background: var(--navy);
+  color: var(--cream);
+  text-decoration: none;
+}
+
+.dock__btn svg {
+  display: block;
+}
+
+.dock__btn:hover {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: var(--navy);
+  text-decoration: none;
+}
+
+.dock__btn[aria-current="page"] {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: var(--navy);
+}
+
+.dock__label {
+  position: absolute;
+  right: calc(100% + var(--space-2));
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--navy);
+  color: var(--cream);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.dock__btn:hover .dock__label,
+.dock__btn:focus-visible .dock__label {
+  opacity: 1;
+}
+
+.dock__badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 2px solid var(--cream);
+  background: var(--orange);
+  color: var(--navy);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock__label {
+    transition: none;
+  }
+}
+
 /* Voucher print sheet. */
 .sheet {
   padding: var(--space-5);

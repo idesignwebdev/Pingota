@@ -60,6 +60,30 @@
   </main>
 </div>
 
+<nav class="dock" aria-label="Help shortcuts">
+  <a class="dock__btn" href="{% url 'panel:help_center' %}"
+     aria-label="Help tickets{% if help_unread_count %}, {{ help_unread_count }} unread{% endif %}"
+     {% if request.path == "/admin/help/" %}aria-current="page"{% endif %}>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10"></circle>
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+      <line x1="12" y1="17" x2="12.01" y2="17"></line>
+    </svg>
+    <span class="dock__label" aria-hidden="true">Help</span>
+    {% if help_unread_count %}<span class="dock__badge" aria-hidden="true">{{ help_unread_count }}</span>{% endif %}
+  </a>
+  <a class="dock__btn" href="{% url 'panel:assistant' %}" aria-label="Quick help assistant"
+     {% if request.path == "/admin/help/assistant/" %}aria-current="page"{% endif %}>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+      <circle cx="12" cy="11" r="0.5" fill="currentColor"></circle>
+      <circle cx="8.5" cy="11" r="0.5" fill="currentColor"></circle>
+      <circle cx="15.5" cy="11" r="0.5" fill="currentColor"></circle>
+    </svg>
+    <span class="dock__label" aria-hidden="true">Assistant</span>
+  </a>
+</nav>
+
 <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title">
   <h2 id="confirm-title">Confirm this action</h2>
   <p id="confirm-message" data-confirm-message>This action cannot be undone.</p>

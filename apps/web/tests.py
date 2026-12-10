@@ -199,6 +199,12 @@ class PanelNavigationTests(TestCase):
             with self.subTest(href=href):
                 self.assertContains(response, f'href="{href}"')
 
+    def test_floating_help_dock_links_to_help_and_assistant(self):
+        response = self.client.get("/admin/")
+        self.assertContains(response, 'class="dock"')
+        self.assertContains(response, 'href="/admin/help/assistant/"')
+        self.assertContains(response, 'aria-label="Quick help assistant"')
+
     def test_owner_can_still_open_django_admin(self):
         owner = get_user_model().objects.create_superuser(
             username="owner", email="owner@example.com", password="owner-pass-123"
