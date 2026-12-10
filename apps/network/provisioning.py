@@ -37,6 +37,22 @@ def pick_router(isp):
     return routers[0] if routers else None
 
 
+def _add_users(router, macs, profile, minutes, comment=""):
+    """One dial for many MACs; a single MAC keeps the singular call."""
+    macs = list(macs)
+    if len(macs) == 1:
+        return mikrotik.add_hotspot_user(router, macs[0], profile=profile, minutes=minutes, comment=comment)
+    return mikrotik.add_hotspot_users(router, macs, profile=profile, minutes=minutes, comment=comment)
+
+
+def _remove_users(router, macs) -> None:
+    macs = list(macs)
+    if len(macs) == 1:
+        mikrotik.remove_access(router, macs[0])
+    elif macs:
+        mikrotik.remove_access_for_macs(router, macs)
+
+
 def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
     """Enable the device on its router and persist the resulting state.
 
@@ -139,14 +155,13 @@ def activate_grant(grant: AccessGrant, *, extend: bool = False) -> AccessGrant:
         GrantDevice.objects.filter(grant=grant).order_by("created_at").values_list("mac_address", flat=True)
     )
     try:
-        for device_mac in device_macs:
-            mikrotik.add_hotspot_user(
-                router,
-                device_mac,
-                profile=router.hotspot_profile,
-                minutes=router_minutes,
-                comment=f"pingota {grant.package.name}",
-            )
+        _add_users(
+            router,
+            device_macs,
+            profile=router.hotspot_profile,
+            minutes=router_minutes,
+            comment=f"pingota {grant.package.name}",
+        )
     except (mikrotik.RouterError, ValueError) as exc:
         # Stays ``active`` with the queued marker so the sweeper picks it up;
         # the customer has paid and must get access once the router returns.
@@ -343,12 +358,12 @@ def _trim_grant_devices(grant: AccessGrant) -> None:
     limit = max(1, int(grant.package.device_limit or 1))
     devices = list(GrantDevice.objects.filter(grant=grant).order_by("created_at"))
     remove = devices[max(0, limit - 1):]
-    for device in remove:
+    if remove:
         try:
-            mikrotik.remove_access(grant.router, device.mac_address)
+            _remove_users(grant.router, [d.mac_address for d in remove])
         except (mikrotik.RouterError, ValueError) as exc:
             raise ProvisioningDeferred("Could not apply the device limit; retry when the router is online") from exc
-        device.delete()
+        GrantDevice.objects.filter(pk__in=[d.pk for d in remove]).delete()
     actual_count = 1 + len(devices) - len(remove)
     if grant.device_count != actual_count:
         grant.device_count = actual_count
@@ -367,8 +382,7 @@ def revoke_grant(grant: AccessGrant, reason: str, *, keep_row: bool = True) -> N
                 macs = [grant.customer.mac_address] + list(
                     GrantDevice.objects.filter(grant=grant).values_list("mac_address", flat=True)
                 )
-                for mac in macs:
-                    mikrotik.remove_access(grant.router, mac)
+                _remove_users(grant.router, macs)
         except (mikrotik.RouterError, ValueError) as exc:
             _log(grant.isp, "router_error", f"{grant.router.name}: {exc}", "error", grant, grant.router)
             # The router-side timer still expires on its own, so do not block
@@ -490,16 +504,17 @@ def restore_missing_grants(limit_routers: int = 20) -> int:
                     macs = [grant.customer.mac_address] + list(
                         GrantDevice.objects.filter(grant=grant).values_list("mac_address", flat=True)
                     )
-                    for mac in macs:
-                        if mikrotik.hotspot_user_name(mac) in present:
-                            continue
-                        mikrotik.add_hotspot_user(
-                            router,
-                            mac,
-                            profile=router.hotspot_profile,
-                            minutes=minutes_left,
-                            comment=f"pingota {grant.package.name}",
-                        )
+                    missing = [mac for mac in macs if mikrotik.hotspot_user_name(mac) not in present]
+                    if not missing:
+                        continue
+                    _add_users(
+                        router,
+                        missing,
+                        profile=router.hotspot_profile,
+                        minutes=minutes_left,
+                        comment=f"pingota {grant.package.name}",
+                    )
+                    for mac in missing:
                         restored += 1
                         _log(
                             grant.isp,

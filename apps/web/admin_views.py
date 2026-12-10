@@ -15,9 +15,10 @@ from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Q, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -29,7 +30,8 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.network import mikrotik
 from apps.network.models import AccessGrant, Customer, Package, RouterMetric, SessionEvent
 from apps.network.provisioning import revoke_grant
-from core.times import format_display, start_of_day, to_display, today_local
+from apps.tenants.models import Router
+from core.times import format_display, iso_display, start_of_day, to_display, today_local
 
 log = logging.getLogger(__name__)
 
@@ -280,25 +282,87 @@ def live(request):
             | Q(support_code__icontains=clean_q)
             | Q(hotspot_username__icontains=clean_q.lower())
         )
-    devices = []
-    router = isp.routers.filter(enabled=True).first()
-    if router:
-        try:
-            result = mikrotik.online_users(router)
-            devices = result.data or []
-        except (mikrotik.RouterError, ValueError):
-            devices = []
+    # The router's live sessions are NOT dialled here: that blocked every
+    # page load for up to the socket timeout when a router was unreachable.
+    # The template fetches them async from live_sessions (cached, short
+    # timeout), so this page renders from the database alone.
+    page_obj, pagination = _paginate(request, grants, 100)
+    router = visible_routers(request).filter(enabled=True).first()
     return render(
         request,
         "admin/live.html",
         {
             "active_nav": "live",
             "isp": isp,
-            "grants": grants,
-            "devices": devices,
+            "grants": page_obj.object_list,
+            "pagination": pagination,
             "router": router,
             "q": q,
         },
+    )
+
+
+@panel_required
+@require_GET
+def live_sessions(request):
+    """Router's currently connected devices, fetched async by live.html.
+
+    Positive results cache for 10s and failures for 20s per router, so a
+    dead router costs one short dial per window instead of one per refresh.
+    """
+    routers = visible_routers(request).filter(enabled=True)
+    router_id = (request.GET.get("router") or "").strip()
+    if router_id:
+        try:
+            router = routers.get(pk=router_id)
+        except (Router.DoesNotExist, ValueError, ValidationError):
+            return JsonResponse(
+                {"ok": False, "error": "That router is not available on this network."},
+                headers={"Cache-Control": "no-store"},
+            )
+    else:
+        router = routers.first()
+    if router is None:
+        return JsonResponse(
+            {"ok": True, "router": None, "devices": [], "message": "No enabled router on this network yet."},
+            headers={"Cache-Control": "no-store"},
+        )
+    cache_key = f"pingota:live-sessions:{router.pk}"
+    failed_key = f"pingota:live-sessions-failed:{router.pk}"
+    devices = cache.get(cache_key)
+    if devices is None and cache.get(failed_key):
+        return JsonResponse(
+            {
+                "ok": False,
+                "router_name": router.name,
+                "error": "The router did not answer just now. Wait a few seconds, then refresh.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    if devices is None:
+        try:
+            result = mikrotik.online_users(router, timeout=3.0)
+            devices = result.data or []
+        except (mikrotik.RouterError, ValueError, OSError):
+            cache.set(failed_key, 1, timeout=20)
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "router_name": router.name,
+                    "error": "The router did not answer just now. Wait a few seconds, then refresh.",
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        cache.set(cache_key, devices, timeout=10)
+    return JsonResponse(
+        {
+            "ok": True,
+            "router_name": router.name,
+            "devices": devices,
+            "can_disconnect": request.membership.role != "readonly",
+            "checked_at": iso_display(timezone.now()),
+        },
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -368,36 +432,50 @@ def customers(request):
     now = timezone.now()
     rows = []
     page_obj, pagination = _paginate(request, qs.order_by("-last_seen", "id"), 50)
+    # Bulk-fetch the page's related rows (was five queries per customer).
+    customer_ids = [c.pk for c in page_obj.object_list]
+
+    def _first_by_customer(qs, key="customer_id"):
+        found = {}
+        for obj in qs:
+            found.setdefault(getattr(obj, key), obj)
+        return found
+
+    live_grants = _first_by_customer(
+        AccessGrant.objects.filter(
+            customer_id__in=customer_ids, state="active", expires_at__gt=now
+        )
+        .select_related("package", "router")
+        .order_by("-started_at")
+    )
+    latest_grants = _first_by_customer(
+        AccessGrant.objects.filter(customer_id__in=customer_ids)
+        .select_related("package", "router")
+        .order_by("-started_at")
+    )
+    latest_payments = _first_by_customer(
+        isp.payments.filter(customer_id__in=customer_ids).order_by("-created_at")
+    )
+    latest_vouchers = _first_by_customer(
+        isp.vouchers.filter(redeemed_by_id__in=customer_ids).order_by("-redeemed_at"),
+        key="redeemed_by_id",
+    )
+    spent_by_customer = {
+        row["customer_id"]: (row["total"] or 0)
+        for row in isp.payments.filter(customer_id__in=customer_ids, status="paid")
+        .values("customer_id")
+        .annotate(total=Sum("amount"))
+    }
     for customer in page_obj.object_list:
-        grant = (
-            AccessGrant.objects.filter(customer=customer, state="active", expires_at__gt=now)
-            .select_related("package", "router")
-            .first()
-        )
-        latest_grant = grant or (
-            AccessGrant.objects.filter(customer=customer)
-            .select_related("package", "router")
-            .order_by("-started_at")
-            .first()
-        )
-        latest_payment = (
-            isp.payments.filter(customer=customer).order_by("-created_at").first()
-        )
-        latest_voucher = (
-            isp.vouchers.filter(redeemed_by=customer).order_by("-redeemed_at").first()
-        )
-        spent = (
-            isp.payments.filter(customer=customer, status="paid").aggregate(total=Sum("amount"))["total"]
-            or 0
-        )
+        grant = live_grants.get(customer.pk)
         rows.append(
             {
                 "customer": customer,
                 "grant": grant,
-                "latest_grant": latest_grant,
-                "latest_payment": latest_payment,
-                "latest_voucher": latest_voucher,
-                "spent": spent,
+                "latest_grant": grant or latest_grants.get(customer.pk),
+                "latest_payment": latest_payments.get(customer.pk),
+                "latest_voucher": latest_vouchers.get(customer.pk),
+                "spent": spent_by_customer.get(customer.pk, 0),
             }
         )
     return render(
@@ -421,19 +499,29 @@ def pppoe_list(request):
     subs = Customer.objects.filter(isp=isp).exclude(pppoe_username="").order_by("pppoe_username")
     rows = []
     page_obj, pagination = _paginate(request, subs, 50)
+    # Bulk-fetch the page's grants (was two queries per subscriber). Meta
+    # ordering is -started_at, matching the old per-row .first() calls.
+    sub_ids = [s.pk for s in page_obj.object_list]
+
+    def _firsts(qs):
+        found = {}
+        for obj in qs:
+            found.setdefault(obj.customer_id, obj)
+        return found
+
+    live_grants = _firsts(
+        AccessGrant.objects.filter(
+            customer_id__in=sub_ids, service_type="pppoe", state="active", expires_at__gt=now
+        ).select_related("package", "router")
+    )
+    latest_grants = _firsts(
+        AccessGrant.objects.filter(customer_id__in=sub_ids, service_type="pppoe")
+        .select_related("package", "router")
+        .order_by("-started_at")
+    )
     for sub in page_obj.object_list:
-        grant = (
-            AccessGrant.objects.filter(customer=sub, service_type="pppoe", state="active", expires_at__gt=now)
-            .select_related("package", "router")
-            .first()
-        )
-        latest = grant or (
-            AccessGrant.objects.filter(customer=sub, service_type="pppoe")
-            .select_related("package", "router")
-            .order_by("-started_at")
-            .first()
-        )
-        rows.append({"customer": sub, "grant": grant, "latest": latest})
+        grant = live_grants.get(sub.pk)
+        rows.append({"customer": sub, "grant": grant, "latest": grant or latest_grants.get(sub.pk)})
     return render(
         request,
         "admin/pppoe.html",

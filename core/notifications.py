@@ -445,7 +445,7 @@ def reserve(
     return Decision(allowed=True, recipient_hash=rhash)
 
 
-def budget_snapshot(isp) -> dict:
+def budget_snapshot(isp, *, blocked_today: int | None = None, sent_today: int | None = None) -> dict:
     """Used/remaining figures for the panels. Peeks only; never spends."""
     limits = limits_for(isp)
     own_limits = limits_for(isp, via_own_provider=True)
@@ -454,18 +454,21 @@ def budget_snapshot(isp) -> dict:
     used = _peek(isp_key(isp, day=day)) if isp is not None else 0
     own_used = _peek(isp_key(isp, via_own_provider=True, day=day)) if isp is not None else 0
     global_used = _peek(global_key(_hour_bucket(now)))
-    blocked_today = 0
-    sent_today = 0
-    if isp is not None:
-        try:
-            from apps.tenants.models import NotificationLog
+    # Callers rendering many ISPs pass precomputed grouped counts instead of
+    # two COUNT queries per ISP (see platform notifications page).
+    if blocked_today is None or sent_today is None:
+        blocked_today = 0
+        sent_today = 0
+        if isp is not None:
+            try:
+                from apps.tenants.models import NotificationLog
 
-            start = start_of_day(to_display(now).date())
-            qs = NotificationLog.objects.filter(isp=isp, created_at__gte=start)
-            blocked_today = qs.filter(status="blocked").count()
-            sent_today = qs.filter(status="sent").count()
-        except Exception:  # noqa: BLE001
-            pass
+                start = start_of_day(to_display(now).date())
+                qs = NotificationLog.objects.filter(isp=isp, created_at__gte=start)
+                blocked_today = qs.filter(status="blocked").count()
+                sent_today = qs.filter(status="sent").count()
+            except Exception:  # noqa: BLE001
+                pass
     return {
         "isp_used": used,
         "isp_limit": limits["isp_daily"],

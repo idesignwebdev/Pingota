@@ -143,8 +143,6 @@ def _apply(request, announcement, values, intent):
         return "Choose at least one ISP, or change the audience to all ISPs."
     if values["audience_type"] == "plan" and not values["audience_plans"]:
         return "Choose at least one plan, or change the audience."
-    if values["channel_sms"] and values["severity"] != "critical":
-        return "SMS is only for critical announcements. Change the severity or turn SMS off."
     if not (values["channel_in_app"] or values["channel_email"] or values["channel_sms"]):
         return "Choose at least one delivery channel."
     try:

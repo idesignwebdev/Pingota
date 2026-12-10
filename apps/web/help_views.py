@@ -54,8 +54,12 @@ def _assistant_available(isp):
 @require_GET
 def help_center(request):
     isp = current_isp(request)
-    tickets = Ticket.objects.filter(isp=isp).prefetch_related("messages")[:50]
-    unread = sum(ticket.tenant_unread for ticket in tickets)
+    from apps.helpdesk.services import annotate_unread
+
+    tickets = annotate_unread(
+        Ticket.objects.filter(isp=isp).prefetch_related("messages")[:50], "tenant"
+    )
+    unread = sum(ticket.unread_n for ticket in tickets)
     return render(
         request,
         "admin/help.html",

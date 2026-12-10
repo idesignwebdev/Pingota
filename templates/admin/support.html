@@ -235,7 +235,7 @@
       logEl.scrollTop = logEl.scrollHeight;
     }
     function poll() {
-      var url = pollUrl + '?wait=1&after=' + encodeURIComponent(lastTs());
+      var url = pollUrl + '?after=' + encodeURIComponent(lastTs());
       fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
         .then(function (r) { return r.json(); })
         .then(function (data) {

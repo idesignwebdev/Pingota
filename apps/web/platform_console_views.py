@@ -33,6 +33,7 @@ from apps.addons.services import adjust_wallet, send_sms
 from core.times import iso_utc, start_of_day, to_display
 from apps.billing.models import Payment, PlanPayment, WebhookEvent
 from apps.helpdesk.models import Enquiry, Ticket
+from apps.helpdesk.services import unread_counts
 from apps.network.models import Customer, Package, SessionEvent, Voucher
 from apps.tenants.models import (
     AuditLog,
@@ -94,26 +95,43 @@ def send_password_reset(request, user) -> bool:
     return True
 
 
+def _ticket_message_rows(tickets):
+    """(ticket_id, author_type, is_internal, created_at) for many tickets in
+    one query, oldest first per ticket. Replaces a ``ticket.messages.all()``
+    per ticket (300 queries and every message row on the dashboard)."""
+    from apps.helpdesk.models import TicketMessage
+
+    ids = [t.pk for t in tickets]
+    if not ids:
+        return []
+    return list(
+        TicketMessage.objects.filter(ticket_id__in=ids)
+        .order_by("ticket_id", "created_at")
+        .values_list("ticket_id", "author_type", "is_internal", "created_at")
+    )
+
+
 def _waiting_over_24h():
     cutoff = timezone.now() - timedelta(hours=24)
     waiting = []
-    tickets = (
+    tickets = list(
         Ticket.objects.filter(status="open")
         .select_related("isp")
         .order_by("updated_at")[:300]
     )
+    last_tenant: dict = {}
+    last_platform: dict = {}
+    for ticket_id, author_type, is_internal, created_at in _ticket_message_rows(tickets):
+        if author_type == "tenant":
+            last_tenant[ticket_id] = created_at
+        elif author_type == "platform" and not is_internal:
+            last_platform[ticket_id] = created_at
     for ticket in tickets:
-        messages = list(ticket.messages.all().order_by("created_at"))
-        tenant_times = [m.created_at for m in messages if m.author_type == "tenant"]
-        platform_times = [
-            m.created_at for m in messages if m.author_type == "platform" and not m.is_internal
-        ]
-        if not tenant_times:
+        tenant_at = last_tenant.get(ticket.pk)
+        if tenant_at is None or tenant_at >= cutoff:
             continue
-        last_tenant = max(tenant_times)
-        if last_tenant >= cutoff:
-            continue
-        if platform_times and max(platform_times) >= last_tenant:
+        platform_at = last_platform.get(ticket.pk)
+        if platform_at is not None and platform_at >= tenant_at:
             continue
         waiting.append(ticket)
     return waiting
@@ -121,17 +139,19 @@ def _waiting_over_24h():
 
 def _avg_first_response_hours():
     since = timezone.now() - timedelta(days=90)
-    tickets = Ticket.objects.filter(created_at__gte=since).order_by("created_at")[:300]
+    tickets = list(Ticket.objects.filter(created_at__gte=since).order_by("created_at")[:300])
+    first_tenant: dict = {}
+    first_platform: dict = {}
+    for ticket_id, author_type, is_internal, created_at in _ticket_message_rows(tickets):
+        if author_type == "tenant":
+            first_tenant.setdefault(ticket_id, created_at)
+        elif author_type == "platform" and not is_internal:
+            first_platform.setdefault(ticket_id, created_at)
     samples = []
-    for ticket in tickets:
-        messages = list(ticket.messages.all().order_by("created_at"))
-        first_tenant = next((m for m in messages if m.author_type == "tenant"), None)
-        first_platform = next(
-            (m for m in messages if m.author_type == "platform" and not m.is_internal), None
-        )
-        if first_tenant and first_platform and first_platform.created_at >= first_tenant.created_at:
-            delta = first_platform.created_at - first_tenant.created_at
-            samples.append(delta.total_seconds() / 3600)
+    for ticket_id, tenant_at in first_tenant.items():
+        platform_at = first_platform.get(ticket_id)
+        if platform_at is not None and platform_at >= tenant_at:
+            samples.append((platform_at - tenant_at).total_seconds() / 3600)
     if not samples:
         return None
     return round(sum(samples) / len(samples), 1)
@@ -155,10 +175,13 @@ def dashboard(request):
             "pending_tickets": Ticket.objects.filter(status="pending").count(),
             "unread_tickets": sum(
                 1
-                for t in Ticket.objects.filter(status__in=["open", "pending"]).only(
-                    "id", "last_viewed_by_platform_at"
-                )[:200]
-                if t.platform_unread > 0
+                for n in unread_counts(
+                    Ticket.objects.filter(status__in=["open", "pending"]).only(
+                        "id", "last_viewed_by_platform_at"
+                    )[:200],
+                    "platform",
+                ).values()
+                if n > 0
             ),
             "waiting_24h": waiting,
             "waiting_24h_count": len(waiting),
@@ -873,10 +896,30 @@ def notifications_page(request):
 
     nairobi_now = notification_budget._nairobi_now()
     day_start = start_of_day(to_display(nairobi_now).date())
+    isps = list(Isp.objects.order_by("name")[:200])
+    # One grouped query for every ISP's log counts and one for providers,
+    # instead of per-ISP queries inside the loop.
+    from django.db.models import Count as _Count
+
+    log_counts = {
+        (row["isp_id"], row["status"]): int(row["n"])
+        for row in NotificationLog.objects.filter(
+            isp_id__in=[i.pk for i in isps], created_at__gte=day_start
+        )
+        .values("isp_id", "status")
+        .annotate(n=_Count("id"))
+    }
+    providers = {
+        p.isp_id: p for p in EmailProviderConfig.objects.filter(isp__in=isps)
+    }
     rows = []
-    for isp in Isp.objects.order_by("name")[:200]:
-        budget = notification_budget.budget_snapshot(isp)
-        provider = EmailProviderConfig.objects.filter(isp=isp).first()
+    for isp in isps:
+        budget = notification_budget.budget_snapshot(
+            isp,
+            blocked_today=log_counts.get((isp.pk, "blocked"), 0),
+            sent_today=log_counts.get((isp.pk, "sent"), 0),
+        )
+        provider = providers.get(isp.pk)
         rows.append(
             {
                 "isp": isp,
@@ -889,9 +932,10 @@ def notifications_page(request):
             }
         )
     blocked = NotificationLog.objects.filter(status="blocked", created_at__gte=day_start)
-    scope_counts = {}
-    for scope in blocked.values_list("scope", flat=True)[:2000]:
-        scope_counts[scope or "unknown"] = scope_counts.get(scope or "unknown", 0) + 1
+    scope_counts = {
+        (row["scope"] or "unknown"): int(row["n"])
+        for row in blocked.values("scope").annotate(n=_Count("id"))
+    }
     any_budget = notification_budget.budget_snapshot(None)
     return render(
         request,

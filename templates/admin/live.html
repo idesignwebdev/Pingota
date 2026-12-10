@@ -1,5 +1,5 @@
 {% extends "admin/base_panel.html" %}
-{% load panel_extras %}
+{% load panel_extras static %}
 {% block title %}Live access - Pingota{% endblock %}
 {% block panel %}
 <div class="page-head">
@@ -62,6 +62,7 @@
       {% endfor %}
     </tbody>
   </table>
+  {% include "admin/_pagination.html" %}
   {% else %}
   <div style="padding:20px">
     <div class="empty">
@@ -82,38 +83,16 @@
     </div>
   </div>
 
-  {% if devices %}
-  <table style="margin-top:12px">
-    <thead><tr><th scope="col">MAC</th><th scope="col">IP</th><th scope="col">Hotspot user</th><th scope="col">Uptime</th>{% if request.membership.role != "readonly" %}<th scope="col"><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>
-    <tbody>
-      {% for device in devices %}
-      <tr>
-        <td class="mono">{{ device.mac }}</td>
-        <td class="mono">{{ device.ip }}</td>
-        <td class="mono">{{ device.user }}</td>
-        <td>{{ device.uptime }}</td>
-        {% if request.membership.role != "readonly" %}
-        <td>
-          <form method="post" action="{% url 'panel:disconnect_device' %}"
-                data-confirm="Disconnect this device now? The pass stays valid, so the guest can reconnect."
-                data-busy="Disconnecting">
-            {% csrf_token %}
-            <input type="hidden" name="mac" value="{{ device.mac }}">
-            <button class="btn btn--quiet btn--sm" type="submit">Disconnect</button>
-          </form>
-        </td>
-        {% endif %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div style="padding:20px">
-    <div class="empty">
-      <h3>No active sessions</h3>
-      <p class="small muted">No devices are currently connected to the router.</p>
+  <div id="live-sessions"
+       data-sessions-url="{% url 'panel:live_sessions' %}{% if router %}?router={{ router.id }}{% endif %}"
+       data-disconnect-url="{% url 'panel:disconnect_device' %}"
+       aria-busy="true">
+    {% csrf_token %}
+    <div style="padding:20px">
+      <p class="small muted" role="status">Checking the router…</p>
     </div>
   </div>
-  {% endif %}
 </div>
+
+<script src="{% static 'js/live_sessions.js' %}" defer></script>
 {% endblock %}

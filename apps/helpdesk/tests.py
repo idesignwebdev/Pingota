@@ -20,9 +20,11 @@ from apps.helpdesk.models import SupportSession, Ticket, TicketMessage
 from apps.helpdesk.services import (
     AttachmentError,
     add_platform_reply,
+    annotate_unread,
     build_ticket_context,
     create_ticket,
     save_attachment,
+    unread_counts,
 )
 from apps.network.models import Package
 from apps.tenants.models import AuditLog, Isp, Router
@@ -552,6 +554,36 @@ class TicketLiveChatTests(HelpdeskBase):
         response = self._poll("panel:help_ticket_poll", self.ticket, self.owner, after=first.id)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["messages"][0]["body"], "<b>bold</b> https://example.com/a?x=1&y=2")
+
+    def test_unread_counts_match_per_ticket_properties(self):
+        now = timezone.now()
+        # Platform replies: one internal (not counted for tenant), two seen.
+        internal = TicketMessage.objects.create(
+            ticket=self.ticket, author=self.platform, author_type="platform",
+            body="internal", is_internal=True,
+        )
+        platform_msg = TicketMessage.objects.create(
+            ticket=self.ticket, author=self.platform, author_type="platform", body="seen reply",
+        )
+        TicketMessage.objects.filter(pk=platform_msg.pk).update(created_at=now - timedelta(hours=2))
+        Ticket.objects.filter(pk=self.ticket.pk).update(last_viewed_by_tenant_at=now - timedelta(hours=1))
+        # A newer platform reply is unread for the tenant.
+        TicketMessage.objects.create(
+            ticket=self.ticket, author=self.platform, author_type="platform", body="new reply"
+        )
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.tenant_unread, 1)
+        self.assertEqual(unread_counts([self.ticket], "tenant"), {self.ticket.pk: 1})
+        # Platform side: the opening tenant message predates any platform view.
+        self.assertEqual(unread_counts([self.ticket], "platform")[self.ticket.pk], self.ticket.platform_unread)
+        annotated = annotate_unread([self.ticket], "tenant")
+        self.assertEqual(annotated[0].unread_n, 1)
+        # Never-viewed ticket: all tenant-visible platform messages count.
+        Ticket.objects.filter(pk=self.ticket.pk).update(last_viewed_by_platform_at=None)
+        self.ticket.refresh_from_db()
+        self.assertEqual(
+            unread_counts([self.ticket], "platform")[self.ticket.pk], self.ticket.platform_unread
+        )
 
     def test_ticket_pages_render_chat_shell(self):
         self.client.force_login(self.owner)

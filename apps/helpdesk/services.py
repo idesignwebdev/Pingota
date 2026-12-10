@@ -500,6 +500,80 @@ def mark_viewed_throttled(ticket: Ticket, role: str) -> None:
         setattr(ticket, field, timezone.now())
 
 
+def unread_counts(tickets, side: str) -> dict:
+    """``{ticket_id: unread}`` for a page of tickets in at most two queries.
+
+    The per-ticket properties (``tenant_unread``/``platform_unread``) each
+    run a COUNT; on a list page or the branding badge that was one query per
+    ticket on every request/poll. Tickets whose messages were prefetched
+    are counted from that cache for free. ``side`` is the viewer's side:
+    ``"tenant"`` counts platform messages, ``"platform"`` counts tenant ones.
+    """
+    from django.db.models import Count
+
+    tickets = list(tickets)
+    if not tickets:
+        return {}
+    viewed_field = "last_viewed_by_tenant_at" if side == "tenant" else "last_viewed_by_platform_at"
+    author_type = "platform" if side == "tenant" else "tenant"
+    counts: dict = {}
+    pending = []
+    for ticket in tickets:
+        viewed = getattr(ticket, viewed_field, None)
+        cache = getattr(ticket, "_prefetched_objects_cache", None) or {}
+        if "messages" in cache:
+            counts[ticket.pk] = sum(
+                1
+                for message in cache["messages"]
+                if message.author_type == author_type
+                and not message.is_internal
+                and (viewed is None or (message.created_at and message.created_at > viewed))
+            )
+        else:
+            pending.append((ticket, viewed))
+    if pending:
+        base = TicketMessage.objects.filter(author_type=author_type)
+        if side == "tenant":
+            base = base.filter(is_internal=False)
+        never_viewed = [ticket for ticket, viewed in pending if viewed is None]
+        if never_viewed:
+            totals = (
+                base.filter(ticket_id__in=[t.pk for t in never_viewed])
+                .values("ticket_id")
+                .annotate(n=Count("id"))
+            )
+            for row in totals:
+                counts[row["ticket_id"]] = int(row["n"])
+            for ticket in never_viewed:
+                counts.setdefault(ticket.pk, 0)
+        viewed_rows = [(ticket, viewed) for ticket, viewed in pending if viewed is not None]
+        if viewed_rows:
+            # One messages query bounded by the oldest viewed stamp in the
+            # page, then compared per ticket in Python. The bound keeps this
+            # to recent mail in practice (view stamps refresh while polling).
+            thresholds = {ticket.pk: viewed for ticket, viewed in viewed_rows}
+            oldest = min(thresholds.values())
+            rows = base.filter(
+                ticket_id__in=list(thresholds), created_at__gt=oldest
+            ).values_list("ticket_id", "created_at")
+            for ticket_id, created_at in rows:
+                if created_at and created_at > thresholds[ticket_id]:
+                    counts[ticket_id] = counts.get(ticket_id, 0) + 1
+            for ticket_id in thresholds:
+                counts.setdefault(ticket_id, 0)
+    return counts
+
+
+def annotate_unread(tickets, side: str) -> list:
+    """Attach ``unread_n`` to each ticket (templates read it instead of the
+    per-ticket property, which would query once per row)."""
+    tickets = list(tickets)
+    counts = unread_counts(tickets, side)
+    for ticket in tickets:
+        ticket.unread_n = counts.get(ticket.pk, 0)
+    return tickets
+
+
 def global_unread_count(ticket: Ticket, viewer_role: str) -> int:
     """Badge total for the viewer's side (same scope as the page context)."""
     if viewer_role == "tenant":
@@ -508,11 +582,11 @@ def global_unread_count(ticket: Ticket, viewer_role: str) -> int:
             .exclude(status="closed")
             .only("id", "last_viewed_by_tenant_at")[:40]
         )
-        return sum(t.tenant_unread for t in tickets)
-    tickets = Ticket.objects.filter(status__in=["open", "pending"]).only(
-        "id", "last_viewed_by_platform_at"
-    )[:200]
-    return sum(t.platform_unread for t in tickets)
+    else:
+        tickets = Ticket.objects.filter(status__in=["open", "pending"]).only(
+            "id", "last_viewed_by_platform_at"
+        )[:200]
+    return sum(unread_counts(tickets, viewer_role).values())
 
 
 def poll_ticket(ticket: Ticket, viewer_role: str, after_raw: str = "") -> dict:

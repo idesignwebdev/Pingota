@@ -192,13 +192,8 @@ def support_poll(request, conv_id):
             qs = qs.filter(created_at__gt=after_dt)
         return list(qs[:50])
 
+    # No server-side hold (see chat_views.chat_poll): the client re-polls.
     msgs = _fetch()
-    if not msgs and not getattr(settings, "TESTING", False) and request.GET.get("wait") == "1":
-        for _ in range(8):
-            time.sleep(0.5)
-            msgs = _fetch()
-            if msgs:
-                break
 
     if msgs and conv.unread_agent:
         Conversation.objects.filter(pk=conv.pk).update(unread_agent=0)

@@ -142,7 +142,7 @@
     }
     function poll() {
       if (panel.style.display === 'none') { state.polling = false; return; }
-      var url = root.getAttribute('data-poll-url') + '?wait=1&conversation_id=' + encodeURIComponent(state.convId) + '&after=' + encodeURIComponent(state.lastTs);
+      var url = root.getAttribute('data-poll-url') + '?conversation_id=' + encodeURIComponent(state.convId) + '&after=' + encodeURIComponent(state.lastTs);
       fetch(url, { headers: { 'X-Chat-Token': state.token }, cache: 'no-store' })
         .then(function (r) { return r.json(); })
         .then(function (data) {

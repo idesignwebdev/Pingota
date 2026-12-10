@@ -80,7 +80,7 @@
         <legend class="small">Delivery channels</legend>
         <label class="check" style="display:block"><input type="checkbox" name="channel_in_app" {% if values.channel_in_app %}checked{% endif %}> In the ISP panel (banner and bell)</label>
         <label class="check" style="display:block"><input type="checkbox" name="channel_email" {% if values.channel_email %}checked{% endif %}> Email to each ISP’s alert recipients</label>
-        <label class="check" style="display:block"><input type="checkbox" name="channel_sms" {% if values.channel_sms %}checked{% endif %}> SMS from the platform gateway (critical announcements only, at platform cost)</label>
+        <label class="check" style="display:block"><input type="checkbox" name="channel_sms" {% if values.channel_sms %}checked{% endif %}> SMS from the platform gateway (at platform cost, one per ISP)</label>
       </fieldset>
 
       <div class="row" style="gap:8px; flex-wrap:wrap">

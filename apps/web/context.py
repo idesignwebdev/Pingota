@@ -17,12 +17,15 @@ def branding(request):
     if membership is not None and getattr(user, "is_authenticated", False):
         try:
             from apps.helpdesk.models import Ticket
+            from apps.helpdesk.services import unread_counts
 
             help_unread_count = sum(
-                ticket.tenant_unread
-                for ticket in Ticket.objects.filter(isp=membership.isp)
-                .exclude(status="closed")
-                .only("id", "last_viewed_by_tenant_at")[:40]
+                unread_counts(
+                    Ticket.objects.filter(isp=membership.isp)
+                    .exclude(status="closed")
+                    .only("id", "last_viewed_by_tenant_at")[:40],
+                    "tenant",
+                ).values()
             )
         except Exception:  # noqa: BLE001 - a badge must not break every page
             log.warning("help badge count failed", exc_info=True)
@@ -47,11 +50,14 @@ def branding(request):
             platform_role = _role(user)
             if platform_role:
                 from apps.helpdesk.models import Ticket
+                from apps.helpdesk.services import unread_counts
 
                 platform_unread_count = sum(
-                    ticket.platform_unread
-                    for ticket in Ticket.objects.filter(status__in=["open", "pending"])
-                    .only("id", "last_viewed_by_platform_at")[:200]
+                    unread_counts(
+                        Ticket.objects.filter(status__in=["open", "pending"])
+                        .only("id", "last_viewed_by_platform_at")[:200],
+                        "platform",
+                    ).values()
                 )
         except Exception:  # noqa: BLE001 - a badge must not break every page
             log.warning("platform badge count failed", exc_info=True)

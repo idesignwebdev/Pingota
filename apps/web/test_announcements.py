@@ -232,25 +232,15 @@ class PlatformAnnouncementTests(TestCase):
         self.assertEqual(delivery.recipient, "owner-alpha@example.com")
         self.assertTrue(PlatformAuditLog.objects.filter(action="announcement.publish").exists())
 
-    def test_sms_requires_critical_and_sends_once_without_wallet(self):
+    def test_sms_allowed_for_any_severity_and_sends_once_without_wallet(self):
         from apps.addons.models import SMSLog
-
-        response = self.client.post(
-            reverse("platform:announcement_create"),
-            self.form_data(title="Normal sms", severity="normal", channel_sms="on", intent="publish"),
-        )
-        self.assertContains(response, "SMS is only for critical announcements")
-        self.assertFalse(Announcement.objects.filter(title="Normal sms").exists())
 
         with mock.patch("apps.helpdesk.announcement_services.platform_send_sms", return_value=(True, "sent")) as sms:
             self.client.post(
                 reverse("platform:announcement_create"),
-                self.form_data(
-                    title="Critical outage", severity="critical", type="incident",
-                    channel_sms="on", channel_email="", intent="publish",
-                ),
+                self.form_data(title="Normal sms", severity="normal", channel_sms="on", intent="publish"),
             )
-            item = Announcement.objects.get(title="Critical outage")
+            item = Announcement.objects.get(title="Normal sms")
             announcement_services.drain_deliveries(limit=10)
             announcement_services.drain_deliveries(limit=10)
             self.assertEqual(sms.call_count, 1)

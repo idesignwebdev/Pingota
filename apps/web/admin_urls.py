@@ -15,6 +15,7 @@ urlpatterns = [
     ),
     path("admin/plan/<slug:plan_code>/", plan_views.checkout, name="plan_checkout"),
     path("admin/live/", admin_views.live, name="live"),
+    path("admin/live/sessions/", admin_views.live_sessions, name="live_sessions"),
     path("admin/network/", admin_views.network, name="network"),
     path("admin/network/map/", admin_views.network_map, name="network_map"),
     path("admin/customers/", admin_views.customers, name="customers"),

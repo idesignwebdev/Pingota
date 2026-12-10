@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -326,6 +327,7 @@ def ask(isp, user, text: str, conversation: AIConversation | None) -> AIResult:
             user=user if getattr(user, "is_authenticated", False) else None,
             title=body[:80],
         )
+    _started = time.monotonic()
     user_message = AIMessage.objects.create(conversation=conversation, role="user", body=body)
     excerpts = search_knowledge(body, limit=int(getattr(settings, "AI_KNOWLEDGE_RESULTS", 3)))
     system = build_system_prompt(isp.name, excerpts)
@@ -358,6 +360,11 @@ def ask(isp, user, text: str, conversation: AIConversation | None) -> AIResult:
         protocol = client.protocol_name()
         rounds = max(0, int(getattr(settings, "AI_TOOL_ROUNDS", 3)))
         for round_number in range(rounds + 1):
+            # Soft deadline: a slow gateway must not stack rounds past the
+            # web worker timeout and get killed mid-answer.
+            if round_number > 0 and time.monotonic() - _started > 25:
+                log.warning("AI turn deadline reached for tenant %s after %s round(s)", isp.pk, round_number)
+                break
             turn = client.call_model(system, messages, protocol)
             total_tokens += turn.tokens
             messages.append(turn.assistant_message)

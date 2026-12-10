@@ -63,7 +63,19 @@ def _sort_key(announcement):
 
 def visible_announcements(isp, role, *, active_only: bool = False) -> list:
     now = timezone.now()
-    qs = Announcement.objects.filter(status__in=["published", "scheduled", "archived"])
+    # No prefetch_related here: the MongoDB backend does not support it for
+    # the audience M2M, and toasts run on every panel page.
+    qs = Announcement.objects.all()
+    if active_only:
+        # Window filter in the DB (this runs on every panel page via toasts);
+        # non-active listing keeps the Python effective-status handling.
+        from django.db.models import Q
+
+        qs = qs.filter(status="published").filter(
+            Q(starts_at__isnull=True) | Q(starts_at__lte=now)
+        ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
+    else:
+        qs = qs.filter(status__in=["published", "scheduled", "archived"])
     rows = []
     for announcement in qs:
         if not _visible(announcement, isp, role):
@@ -190,14 +202,7 @@ def queue_deliveries(announcement) -> int:
                 created += int(made)
         if announcement.channel_sms:
             phone = (isp.support_phone or isp.phone or "").strip()
-            if announcement.severity != "critical":
-                # Form validation prevents this; kept as a hard guard.
-                _row, made = AnnouncementDelivery.objects.get_or_create(
-                    announcement=announcement, channel="sms", recipient=phone[:254] or isp.slug,
-                    defaults={"isp": isp, "status": "skipped", "error": "SMS is only for critical announcements"},
-                )
-                created += int(made)
-            elif phone:
+            if phone:
                 _row, made = AnnouncementDelivery.objects.get_or_create(
                     announcement=announcement, channel="sms", recipient=phone[:254],
                     defaults={"isp": isp, "status": "queued"},

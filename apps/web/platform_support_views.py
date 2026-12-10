@@ -22,6 +22,7 @@ from apps.helpdesk.services import (
     STATUS_LABELS,
     SUPPORT_HOURS_LABEL,
     add_platform_reply,
+    annotate_unread,
     attachment_is_safe,
     build_thread_items,
     build_ticket_context,
@@ -32,6 +33,7 @@ from apps.helpdesk.services import (
     poll_ticket,
     serialize_message,
     set_typing,
+    unread_counts,
     visible_messages,
 )
 from apps.tenants.models import AuditLog, Isp
@@ -181,10 +183,12 @@ def support_inbox(request):
         )
     if unread_only:
         # A ticket is unread for the platform when the ISP wrote after we last looked.
+        candidates = list(tickets[:300])
+        counts_map = unread_counts(candidates, "platform")
         tickets = [
             ticket
-            for ticket in tickets[:300]
-            if ticket.status != "closed" and ticket.platform_unread > 0
+            for ticket in candidates
+            if ticket.status != "closed" and counts_map.get(ticket.pk, 0) > 0
         ]
         page_obj_tickets = tickets
         total = len(tickets)
@@ -207,12 +211,16 @@ def support_inbox(request):
         "closed": Ticket.objects.filter(status="closed").count(),
         "unread_tickets": sum(
             1
-            for t in Ticket.objects.filter(status__in=["open", "pending"]).only(
-                "id", "last_viewed_by_platform_at"
-            )[:200]
-            if t.platform_unread > 0
+            for n in unread_counts(
+                Ticket.objects.filter(status__in=["open", "pending"]).only(
+                    "id", "last_viewed_by_platform_at"
+                )[:200],
+                "platform",
+            ).values()
+            if n > 0
         ),
     }
+    annotate_unread(list(tickets_page), "platform")
     return render(
         request,
         "admin/platform_support.html",

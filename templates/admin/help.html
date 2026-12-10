@@ -33,7 +33,7 @@
           <tr>
             <td>
               <a href="{% url 'panel:help_ticket' ticket.id %}"><strong>{{ ticket.subject }}</strong></a>
-              {% if ticket.tenant_unread %}<span class="badge badge--warn">{{ ticket.tenant_unread }} new</span>{% endif %}
+              {% if ticket.unread_n %}<span class="badge badge--warn">{{ ticket.unread_n }} new</span>{% endif %}
             </td>
             <td>{{ ticket.get_category_display }}</td>
             <td>

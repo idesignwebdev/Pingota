@@ -50,7 +50,7 @@
       <tbody>
         {% for ticket in tickets %}
           <tr>
-            <td><a href="{% url 'platform:support_ticket' ticket.id %}"><strong>{{ ticket.subject|truncatechars:64 }}</strong></a>{% if ticket.platform_unread %} <span class="badge badge--warn">{{ ticket.platform_unread }} new</span>{% endif %}<div class="small muted">#{{ ticket.id|stringformat:"s"|slice:":8" }}{% if ticket.requester %} · {{ ticket.requester.username }}{% endif %}</div></td>
+            <td><a href="{% url 'platform:support_ticket' ticket.id %}"><strong>{{ ticket.subject|truncatechars:64 }}</strong></a>{% if ticket.unread_n %} <span class="badge badge--warn">{{ ticket.unread_n }} new</span>{% endif %}<div class="small muted">#{{ ticket.id|stringformat:"s"|slice:":8" }}{% if ticket.requester %} · {{ ticket.requester.username }}{% endif %}</div></td>
             <td>{{ ticket.isp.name }}</td>
             <td class="small">{{ ticket.get_category_display }}</td>
             <td><span class="badge {% if ticket.priority == 'urgent' or ticket.priority == 'high' %}badge--warn{% elif ticket.priority == 'low' %}badge--off{% else %}badge--info{% endif %}">{{ ticket.get_priority_display }}</span></td>

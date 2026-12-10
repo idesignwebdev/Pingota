@@ -240,7 +240,10 @@ class Announcement(UUIDModel):
     status = models.CharField(max_length=16, choices=STATUSES, default="draft", db_index=True)
     channel_in_app = models.BooleanField(default=True)
     channel_email = models.BooleanField(default=False)
-    channel_sms = models.BooleanField(default=False, help_text="SMS is only allowed for critical announcements.")
+    channel_sms = models.BooleanField(
+        default=False,
+        help_text="Send by SMS from the platform gateway at platform cost, one per ISP.",
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

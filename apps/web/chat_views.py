@@ -219,14 +219,9 @@ def chat_poll(request, isp):
             qs = qs.filter(created_at__gt=after_dt)
         return list(qs[:50])
 
+    # No server-side hold: the client re-polls every 1.5s, and holding each
+    # poll for seconds parked a gunicorn thread per open chat tab.
     msgs = _fetch()
-    # Long-poll briefly in live mode when no new messages exist yet
-    if not msgs and not getattr(settings, "TESTING", False) and request.GET.get("wait") == "1":
-        for _ in range(8):
-            time.sleep(0.5)
-            msgs = _fetch()
-            if msgs:
-                break
 
     conv.refresh_from_db(fields=["status"])
     return JsonResponse(

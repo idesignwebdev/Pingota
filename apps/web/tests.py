@@ -227,6 +227,59 @@ class PanelNavigationTests(TestCase):
         self.assertContains(response, "Platform administration")
 
 
+class LiveAccessTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.isp = Isp.objects.create(name="Net", slug="net")
+        self.operator = operator_for(self.isp)
+        self.router = Router.objects.create(
+            isp=self.isp, name="Gate", host="10.0.0.2", status="connected", enabled=True
+        )
+        self.client.force_login(self.operator)
+
+    def test_live_page_does_not_dial_the_router(self):
+        with mock.patch("apps.network.mikrotik.online_users") as dial:
+            response = self.client.get("/admin/live/")
+        self.assertEqual(response.status_code, 200)
+        dial.assert_not_called()
+        self.assertContains(response, 'id="live-sessions"')
+
+    def test_sessions_endpoint_returns_devices_and_caches(self):
+        payload = [{"mac": "AA:BB:CC:DD:EE:FF", "ip": "10.0.0.9", "user": "pg-x", "uptime": "5m"}]
+        with mock.patch(
+            "apps.network.mikrotik.online_users", return_value=mock.Mock(data=payload)
+        ) as dial:
+            first = self.client.get(f"/admin/live/sessions/?router={self.router.id}")
+            second = self.client.get(f"/admin/live/sessions/?router={self.router.id}")
+        self.assertEqual(dial.call_count, 1)
+        data = first.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["devices"], payload)
+        self.assertTrue(data["can_disconnect"])
+        self.assertEqual(second.json()["devices"], payload)
+
+    def test_sessions_endpoint_negative_caches_failures(self):
+        from apps.network import mikrotik
+
+        with mock.patch(
+            "apps.network.mikrotik.online_users",
+            side_effect=mikrotik.RouterUnreachable("timeout"),
+        ) as dial:
+            first = self.client.get("/admin/live/sessions/")
+            second = self.client.get("/admin/live/sessions/")
+        self.assertEqual(dial.call_count, 1)
+        self.assertFalse(first.json()["ok"])
+        self.assertNotIn("timeout", first.json()["error"])
+        self.assertFalse(second.json()["ok"])
+
+    def test_sessions_endpoint_unknown_router_is_plain_error(self):
+        response = self.client.get("/admin/live/sessions/?router=00000000-0000-0000-0000-000000000000")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["ok"])
+
+
 class RoleEnforcementTests(TestCase):
     def setUp(self):
         self.isp = Isp.objects.create(name="Net", slug="net")

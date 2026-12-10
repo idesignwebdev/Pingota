@@ -273,48 +273,76 @@ def hotspot_user_name(mac: str) -> str:
     return "pg-" + normalise_mac(mac).replace(":", "").lower()
 
 
-def add_hotspot_user(router, mac: str, profile: str, minutes: int, comment: str = "") -> RouterResult:
-    """Create (or replace) a time-limited hotspot user.
+def _add_hotspot_user_on(api, mac: str, profile: str, minutes: int, comment: str = "") -> str:
+    """Create (or replace) one time-limited hotspot user on an open connection.
 
     ``limit-uptime`` is the authoritative timer: RouterOS disconnects the
     device when it elapses, whether or not the server is running.
     """
+    username = hotspot_user_name(mac)
+    _remove_user(api, username)  # idempotent: replaces a stale pass
+    _remove_binding(api, mac)  # idempotent: replace existing binding
+    api.command(
+        "/ip/hotspot/user/add",
+        name=username,
+        password=mac.replace(":", ""),
+        profile=profile,
+        mac_address=mac,
+        limit_uptime=f"{minutes}m",
+        comment=(comment or "")[:60],
+    )
+    # The user is what grants access; the binding pins the MAC so the
+    # device cannot log in with credentials on another machine.
+    try:
+        api.command(
+            "/ip/hotspot/ip-binding/add",
+            mac_address=mac,
+            type="regular",
+            server="all",
+            comment=f"pingota:{username}"[:60],
+        )
+    except RouterError as exc:
+        if "already exists" in str(exc).lower():
+            log.info("ip-binding for %s already exists; continuing", mac)
+        else:
+            raise
+    _login_hotspot_host(api, mac, username, mac.replace(":", ""))
+    return username
+
+
+def _validated_mac_profile_minutes(mac, profile, minutes):
     mac = normalise_mac(mac)
     profile = _safe(profile or "default", field="profile")
     minutes = int(minutes)
     if minutes <= 0:
         raise ValueError("Duration must be positive")
-    username = hotspot_user_name(mac)
+    return mac, profile, minutes
 
+
+def add_hotspot_user(router, mac: str, profile: str, minutes: int, comment: str = "") -> RouterResult:
+    mac, profile, minutes = _validated_mac_profile_minutes(mac, profile, minutes)
     with RouterConnection(router) as api:
-        _remove_user(api, username)  # idempotent: replaces a stale pass
-        _remove_binding(api, mac)  # idempotent: replace existing binding
-        api.command(
-            "/ip/hotspot/user/add",
-            name=username,
-            password=mac.replace(":", ""),
-            profile=profile,
-            mac_address=mac,
-            limit_uptime=f"{minutes}m",
-            comment=(comment or "")[:60],
-        )
-        # The user is what grants access; the binding pins the MAC so the
-        # device cannot log in with credentials on another machine.
-        try:
-            api.command(
-                "/ip/hotspot/ip-binding/add",
-                mac_address=mac,
-                type="regular",
-                server="all",
-                comment=f"pingota:{username}"[:60],
-            )
-        except RouterError as exc:
-            if "already exists" in str(exc).lower():
-                log.info("ip-binding for %s already exists; continuing", mac)
-            else:
-                raise
-        _login_hotspot_host(api, mac, username, mac.replace(":", ""))
+        username = _add_hotspot_user_on(api, mac, profile, minutes, comment)
     return RouterResult(ok=True, message=f"Access enabled for {mac}", data=[{"username": username}])
+
+
+def add_hotspot_users(router, macs, profile: str, minutes: int, comment: str = "") -> RouterResult:
+    """Enable several devices over one connection instead of one dial per MAC.
+
+    A TCP connect plus login over a tunnel/slow link dominates the cost of
+    ``add_hotspot_user``; activating or restoring a multi-device pass (or a
+    router full of them) paid it once per device.
+    """
+    cleaned = [_validated_mac_profile_minutes(mac, profile, minutes) for mac in macs]
+    usernames = []
+    with RouterConnection(router) as api:
+        for mac, profile_name, mins in cleaned:
+            usernames.append(_add_hotspot_user_on(api, mac, profile_name, mins, comment))
+    return RouterResult(
+        ok=True,
+        message=f"Access enabled for {len(usernames)} device(s)",
+        data=[{"username": name} for name in usernames],
+    )
 
 
 def _login_hotspot_host(api: RouterOSClient, mac: str, username: str, password: str) -> None:
@@ -338,14 +366,27 @@ def _login_hotspot_host(api: RouterOSClient, mac: str, username: str, password: 
         log.info("hotspot active login skipped for %s: %s", mac, exc)
 
 
+def _remove_access_on(api, mac: str) -> None:
+    username = hotspot_user_name(mac)
+    _disconnect_active(api, mac, username)
+    _remove_user(api, username)
+    _remove_binding(api, mac)
+
+
 def remove_access(router, mac: str) -> RouterResult:
     mac = normalise_mac(mac)
-    username = hotspot_user_name(mac)
     with RouterConnection(router) as api:
-        _disconnect_active(api, mac, username)
-        _remove_user(api, username)
-        _remove_binding(api, mac)
+        _remove_access_on(api, mac)
     return RouterResult(ok=True, message=f"Access removed for {mac}")
+
+
+def remove_access_for_macs(router, macs) -> RouterResult:
+    """Remove several devices over one connection (see ``add_hotspot_users``)."""
+    cleaned = [normalise_mac(mac) for mac in macs]
+    with RouterConnection(router) as api:
+        for mac in cleaned:
+            _remove_access_on(api, mac)
+    return RouterResult(ok=True, message=f"Access removed for {len(cleaned)} device(s)")
 
 
 def disconnect_only(router, mac: str) -> RouterResult:
@@ -485,8 +526,8 @@ def hotspot_usernames(router) -> set[str]:
     return {row.get("name", "") for row in rows if row.get("name")}
 
 
-def online_users(router) -> RouterResult:
-    with RouterConnection(router) as api:
+def online_users(router, timeout: float = 6.0) -> RouterResult:
+    with RouterConnection(router, timeout=timeout) as api:
         rows = api.command("/ip/hotspot/active/print")
     data = [
         {
