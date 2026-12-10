@@ -2140,9 +2140,63 @@ tbody tr:hover {
   }
 }
 
-/* Support chat widget sits on a dark surface; global navy rules must not leak in. */
-#pingota-chat-root strong {
+/* Dark surfaces: the global navy text rules (strong/h1-h4/a) must not leak
+   onto navy/charcoal backgrounds, where navy-on-navy is invisible. The
+   containers already set a light base colour; this re-points only the
+   elements that carry their own global colour. (First found in the portal
+   support chat, then in announcement toast titles.) */
+.toast strong,
+.toast h1,
+.toast h2,
+.toast h3,
+.toast h4,
+#pingota-chat-root strong,
+#pingota-chat-root h1,
+#pingota-chat-root h2,
+#pingota-chat-root h3,
+#pingota-chat-root h4,
+.chatmsg__bubble--night strong,
+.chatmsg__bubble--night h1,
+.chatmsg__bubble--night h2,
+.chatmsg__bubble--night h3,
+.chatmsg__bubble--night h4,
+.tchat-row--mine .tchat-bubble strong,
+.tchat-row--mine .tchat-bubble h1,
+.tchat-row--mine .tchat-bubble h2,
+.tchat-row--mine .tchat-bubble h3,
+.tchat-row--mine .tchat-bubble h4,
+.cta-band strong,
+.cta-band h1,
+.cta-band h3,
+.cta-band h4,
+.site-footer strong,
+.site-footer h1,
+.site-footer h2,
+.site-footer h3,
+.site-footer h4,
+.panel__bar strong,
+.panel__bar h1,
+.panel__bar h2,
+.panel__bar h3,
+.panel__bar h4,
+.platform-sidebar strong,
+.platform-sidebar h1,
+.platform-sidebar h2,
+.platform-sidebar h3,
+.platform-sidebar h4,
+.code-block strong,
+.code-block h1,
+.code-block h2,
+.code-block h3,
+.code-block h4,
+.badge--ok strong {
   color: #FBF6EC;
+}
+
+.toast a,
+#pingota-chat-root a,
+.chatmsg__bubble--night a {
+  color: inherit;
 }
 
 #pingota-chat-root input::placeholder,

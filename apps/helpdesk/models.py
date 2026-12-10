@@ -211,7 +211,6 @@ class Announcement(UUIDModel):
     AUDIENCES = [
         ("all", "All ISPs"),
         ("selected", "Selected ISPs"),
-        ("plan", "By plan"),
     ]
     STATUSES = [
         ("draft", "Draft"),
@@ -229,7 +228,6 @@ class Announcement(UUIDModel):
     audience_isps = models.ManyToManyField(
         "tenants.Isp", blank=True, related_name="targeted_announcements"
     )
-    audience_plans = models.JSONField(default=list, blank=True, help_text="Plan codes when audience is by plan.")
     owners_only = models.BooleanField(
         default=False, help_text="When on, only ISP owners see this announcement."
     )
@@ -291,8 +289,6 @@ class Announcement(UUIDModel):
             return True
         if self.audience_type == "selected":
             return self.audience_isps.filter(pk=isp.pk).exists()
-        if self.audience_type == "plan":
-            return isp.plan in (self.audience_plans or [])
         return False
 
     def audience_label(self) -> str:
@@ -303,9 +299,8 @@ class Announcement(UUIDModel):
             count = self.audience_isps.count()
             suffix = " · owners only" if self.owners_only else ""
             return f"{count} selected ISP{'s' if count != 1 else ''}{suffix}"
-        plans = ", ".join(self.audience_plans or []) or "no plan chosen"
         suffix = " · owners only" if self.owners_only else ""
-        return f"Plan: {plans}{suffix}"
+        return f"All ISPs{suffix}"
 
 
 class AnnouncementRead(UUIDModel):

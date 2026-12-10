@@ -18,12 +18,12 @@ from core.models import UUIDModel
 class Isp(UUIDModel):
     """An internet service provider operating one or more hotspots."""
 
+    # Only two states exist: a 24-hour trial, then the single Standard
+    # earnings-based plan. The old starter/growth/scale tiers were retired
+    # by migration 0010 and must not resurface anywhere.
     PLAN_CHOICES = [
         ("trial", "Trial"),
         ("standard", "Standard"),
-        ("starter", "Starter"),
-        ("growth", "Growth"),
-        ("scale", "Scale"),
     ]
     STATUS_CHOICES = [("active", "Active"), ("suspended", "Suspended")]
 

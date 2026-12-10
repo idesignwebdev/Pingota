@@ -26,9 +26,6 @@ log = logging.getLogger(__name__)
 def targeted_isps(announcement) -> list:
     if announcement.audience_type == "selected":
         return list(announcement.audience_isps.all())
-    if announcement.audience_type == "plan":
-        codes = announcement.audience_plans or []
-        return list(Isp.objects.filter(plan__in=codes)) if codes else []
     return list(Isp.objects.all())
 
 

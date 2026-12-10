@@ -52,12 +52,6 @@
           {% endfor %}
         </div>
       </fieldset>
-      <fieldset style="border:1px solid var(--line); padding:12px; margin:0">
-        <legend class="small">Plans (only for “By plan”)</legend>
-        {% for plan in plans %}
-          <label class="check" style="display:block"><input type="checkbox" name="audience_plans" value="{{ plan }}" {% if plan in values.audience_plans %}checked{% endif %}> {{ plan }}</label>
-        {% endfor %}
-      </fieldset>
       <label class="check">
         <input type="checkbox" name="owners_only" {% if values.owners_only %}checked{% endif %}>
         Owners only (otherwise every panel user at those ISPs)

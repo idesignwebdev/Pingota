@@ -672,14 +672,14 @@ class TrialEnforcementTests(TestCase):
         self.isp.trial_ends_at = timezone.now() - timedelta(minutes=5)
         self.isp.save(update_fields=["plan", "trial_ends_at"])
         SubscriptionPlan.objects.create(
-            code="growth", name="Growth", monthly_price=Decimal("1000"), max_routers=3
+            code="standard", name="Standard", monthly_price=Decimal("200"), max_routers=0
         )
         self.client.force_login(self.operator)
 
         response = self.client.get("/admin/")
         self.assertEqual(response.status_code, 403)
         self.assertContains(response, "The trial for Net has ended", status_code=403)
-        self.assertContains(response, "/admin/plan/growth/", status_code=403)
+        self.assertContains(response, "/admin/plan/standard/", status_code=403)
 
         self.assertEqual(self.client.get("/admin/settings/").status_code, 403)
         portal = self.client.get("/portal/net/")
@@ -687,19 +687,22 @@ class TrialEnforcementTests(TestCase):
         self.assertContains(portal, "The Wi-Fi is paused", status_code=403)
 
     def test_expired_paid_plan_stops_the_panel_and_the_portal(self):
-        self.isp.plan = "growth"
+        self.isp.plan = "standard"
         self.isp.trial_ends_at = timezone.now() - timedelta(days=3)
         self.isp.plan_ends_at = timezone.now() - timedelta(hours=1)
         self.isp.save(update_fields=["plan", "trial_ends_at", "plan_ends_at"])
+        SubscriptionPlan.objects.create(
+            code="standard", name="Standard", monthly_price=Decimal("200"), max_routers=0
+        )
         self.client.force_login(self.operator)
 
         response = self.client.get("/admin/")
         self.assertEqual(response.status_code, 403)
-        self.assertContains(response, "The Growth plan for Net has ended", status_code=403)
+        self.assertContains(response, "The Standard plan for Net has ended", status_code=403)
         self.assertEqual(self.client.get("/portal/net/").status_code, 403)
 
     def test_paid_plan_ignores_an_old_trial_date(self):
-        self.isp.plan = "growth"
+        self.isp.plan = "standard"
         self.isp.trial_ends_at = timezone.now() - timedelta(days=3)
         self.isp.save(update_fields=["plan", "trial_ends_at"])
         self.client.force_login(self.operator)
@@ -713,7 +716,7 @@ class TrialEnforcementTests(TestCase):
         self.assertEqual(self.client.get("/admin/").status_code, 200)
 
     def test_legacy_paid_plan_without_a_date_stays_open(self):
-        self.isp.plan = "growth"
+        self.isp.plan = "standard"
         self.isp.plan_ends_at = None
         self.isp.save(update_fields=["plan", "plan_ends_at"])
         self.client.force_login(self.operator)
@@ -723,14 +726,14 @@ class TrialEnforcementTests(TestCase):
         self.isp.status = "suspended"
         self.isp.save(update_fields=["status"])
         SubscriptionPlan.objects.create(
-            code="growth", name="Growth", monthly_price=Decimal("1000"), max_routers=3
+            code="standard", name="Standard", monthly_price=Decimal("200"), max_routers=0
         )
         self.client.force_login(self.operator)
 
         response = self.client.get("/admin/")
         self.assertEqual(response.status_code, 403)
         self.assertContains(response, "Net is paused", status_code=403)
-        self.assertNotContains(response, "/admin/plan/growth/", status_code=403)
+        self.assertNotContains(response, "/admin/plan/standard/", status_code=403)
         self.assertEqual(self.client.get("/portal/net/").status_code, 403)
 
 

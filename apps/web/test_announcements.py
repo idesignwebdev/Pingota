@@ -43,7 +43,7 @@ def announcement(title="Notice", **overrides):
 class PanelAnnouncementTests(TestCase):
     def setUp(self):
         self.alpha = make_isp("alpha-fibre", plan="standard")
-        self.beta = make_isp("beta-fibre", plan="growth")
+        self.beta = make_isp("beta-fibre", plan="trial")
         self.alpha_owner = user_for(self.alpha, "owner-alpha@example.com")
         self.alpha_staff = user_for(self.alpha, "staff-alpha@example.com", role="staff")
         self.beta_owner = user_for(self.beta, "owner-beta@example.com")
@@ -61,22 +61,14 @@ class PanelAnnouncementTests(TestCase):
         # There is no announcements page any more.
         self.assertEqual(self.client.get("/admin/announcements/").status_code, 404)
 
-    def test_plan_audience_and_all_audience(self):
+    def test_all_audience_reaches_every_isp(self):
         announcement("For every network")
-        planned = announcement("Growth plan notice")
-        planned.audience_type = "plan"
-        planned.audience_plans = ["growth"]
-        planned.save(update_fields=["audience_type", "audience_plans"])
 
         self.client.force_login(self.alpha_owner)
-        page = self.client.get(reverse("panel:overview"))
-        self.assertContains(page, "For every network")
-        self.assertNotContains(page, "Growth plan notice")
+        self.assertContains(self.client.get(reverse("panel:overview")), "For every network")
 
         self.client.force_login(self.beta_owner)
-        page = self.client.get(reverse("panel:overview"))
-        self.assertContains(page, "For every network")
-        self.assertContains(page, "Growth plan notice")
+        self.assertContains(self.client.get(reverse("panel:overview")), "For every network")
 
     def test_owners_only_filter(self):
         item = announcement("Owners only notice", owners_only=True)
@@ -217,7 +209,6 @@ class PlatformAnnouncementTests(TestCase):
             "severity": "important",
             "audience_type": "selected",
             "audience_isps": [str(self.alpha.pk)],
-            "audience_plans": [],
             "starts_at": "",
             "ends_at": "",
             "channel_in_app": "on",

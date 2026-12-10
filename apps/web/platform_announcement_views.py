@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.helpdesk import announcement_services
 from apps.helpdesk.models import Announcement, AnnouncementDelivery
-from apps.tenants.models import Isp, SubscriptionPlan
+from apps.tenants.models import Isp
 from apps.web.platform_views import platform_required, write_platform_audit
 from core.times import display_tz, format_display
 
@@ -67,14 +67,6 @@ def _audit(request, action, announcement, detail=""):
     )
 
 
-def _plans():
-    codes = list(SubscriptionPlan.objects.order_by("code").values_list("code", flat=True))
-    for code, _label in Isp.PLAN_CHOICES:
-        if code not in codes:
-            codes.append(code)
-    return codes
-
-
 def _parse_dt(raw):
     text = (raw or "").strip()
     if not text:
@@ -96,7 +88,6 @@ def _form_values(announcement=None, template_key=""):
             "severity": announcement.severity,
             "audience_type": announcement.audience_type,
             "audience_isps": [str(pk) for pk in announcement.audience_isps.values_list("pk", flat=True)],
-            "audience_plans": list(announcement.audience_plans or []),
             "owners_only": announcement.owners_only,
             "starts_at": announcement.starts_at,
             "ends_at": announcement.ends_at,
@@ -108,7 +99,7 @@ def _form_values(announcement=None, template_key=""):
         }
     base = {
         "title": "", "body": "", "type": "info", "severity": "normal",
-        "audience_type": "all", "audience_isps": [], "audience_plans": [],
+        "audience_type": "all", "audience_isps": [],
         "owners_only": False, "starts_at": None, "ends_at": None,
         "pinned": False, "dismissible": True,
         "channel_in_app": True, "channel_email": False, "channel_sms": False,
@@ -125,7 +116,6 @@ def _submitted_values(request):
         "severity": (request.POST.get("severity") or "normal").strip(),
         "audience_type": (request.POST.get("audience_type") or "all").strip(),
         "audience_isps": request.POST.getlist("audience_isps"),
-        "audience_plans": request.POST.getlist("audience_plans"),
         "owners_only": request.POST.get("owners_only") == "on",
         "starts_at_raw": (request.POST.get("starts_at") or "").strip(),
         "ends_at_raw": (request.POST.get("ends_at") or "").strip(),
@@ -151,8 +141,6 @@ def _apply(request, announcement, values, intent):
         return "Choose who this announcement is for."
     if values["audience_type"] == "selected" and not values["audience_isps"]:
         return "Choose at least one ISP, or change the audience to all ISPs."
-    if values["audience_type"] == "plan" and not values["audience_plans"]:
-        return "Choose at least one plan, or change the audience."
     if not (values["channel_in_app"] or values["channel_email"] or values["channel_sms"]):
         return "Choose at least one delivery channel."
     try:
@@ -171,7 +159,6 @@ def _apply(request, announcement, values, intent):
     announcement.type = values["type"]
     announcement.severity = values["severity"]
     announcement.audience_type = values["audience_type"]
-    announcement.audience_plans = values["audience_plans"][:20]
     announcement.owners_only = values["owners_only"]
     announcement.starts_at = starts_at
     announcement.ends_at = ends_at
@@ -221,7 +208,6 @@ def _render_form(request, announcement, values, *, is_new=False):
             "values": values,
             "is_new": is_new,
             "isps": Isp.objects.order_by("name"),
-            "plans": _plans(),
             "templates": TEMPLATES,
             "types": Announcement.TYPES,
             "severities": Announcement.SEVERITIES,
@@ -367,7 +353,6 @@ def announcement_action(request, announcement_id):
             type=announcement.type,
             severity=announcement.severity,
             audience_type=announcement.audience_type,
-            audience_plans=list(announcement.audience_plans or []),
             owners_only=announcement.owners_only,
             starts_at=announcement.starts_at,
             ends_at=announcement.ends_at,
