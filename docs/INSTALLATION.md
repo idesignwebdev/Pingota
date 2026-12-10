@@ -194,7 +194,7 @@ any OpenAI-compatible gateway; `AI_PROTOCOL=auto` reads the URL. The guide is se
 default, with optional embeddings:
 
 ```dotenv
-# Any OpenAI-compatible gateway (a hosted gateway example)
+# Any OpenAI-compatible gateway
 AI_PROTOCOL=openai
 AI_API_URL=https://base.provider.com/v1
 AI_API_KEY=<unified gateway key>

@@ -59,7 +59,7 @@ services:
       EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-Pingota <no-reply@pingota.co.ke>}
       OPERATOR_ALERT_EMAIL: ${OPERATOR_ALERT_EMAIL:-}
-      # Quick help assistant (a hosted gateway example in .env.example).
+      # Quick help assistant (OpenAI-compatible gateway example in .env.example).
       AI_PROTOCOL: ${AI_PROTOCOL:-auto}
       AI_API_URL: ${AI_API_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
