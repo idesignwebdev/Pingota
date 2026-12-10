@@ -29,6 +29,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.network import mikrotik
 from apps.network.models import AccessGrant, Customer, Package, RouterMetric, SessionEvent
 from apps.network.provisioning import revoke_grant
+from core.times import format_display, start_of_day, to_display, today_local
 
 log = logging.getLogger(__name__)
 
@@ -192,15 +193,15 @@ def _daily_totals(isp, *, days: int, fmt: str) -> list[dict]:
     most) are cheaper to group in the app than to pre-aggregate. Days without a
     sale stay in the list with zero so the chart keeps its shape.
     """
-    first_day = timezone.localdate() - timedelta(days=days - 1)
-    start = timezone.make_aware(datetime.combine(first_day, time.min))
+    first_day = today_local() - timedelta(days=days - 1)
+    start = start_of_day(first_day)
     totals = {first_day + timedelta(days=index): Decimal("0") for index in range(days)}
     for paid_at, amount in isp.payments.filter(status="paid", paid_at__gte=start).values_list(
         "paid_at", "amount"
     ):
         if not paid_at:
             continue
-        day = timezone.localtime(paid_at).date()
+        day = to_display(paid_at).date()
         if day in totals:
             totals[day] += amount
     return [
@@ -1072,7 +1073,7 @@ def network_map(request):
                 "status": router.health_label,
                 "color": color,
                 "active_users": router.active_users_count,
-                "last_seen": router.last_seen_at.strftime("%d %b %Y, %H:%M") if router.last_seen_at else "Never",
+                "last_seen": format_display(router.last_seen_at) if router.last_seen_at else "Never",
                 "detail_url": reverse("panel:router_detail", args=[router.id]),
             }
         )

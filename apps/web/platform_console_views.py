@@ -30,6 +30,7 @@ from apps.addons.models import (
     WalletTransaction,
 )
 from apps.addons.services import adjust_wallet, send_sms
+from core.times import iso_utc, start_of_day, to_display
 from apps.billing.models import Payment, PlanPayment, WebhookEvent
 from apps.helpdesk.models import Enquiry, Ticket
 from apps.network.models import Customer, Package, SessionEvent, Voucher
@@ -209,7 +210,7 @@ def isp_list(request):
         rows = []
         for isp in isps[:1000]:
             _isp_summary(isp)
-            rows.append([isp.name, isp.slug, isp.plan_label, isp.status, isp.router_count, isp.customer_count, str(isp.revenue), isp.created_at.isoformat()])
+            rows.append([isp.name, isp.slug, isp.plan_label, isp.status, isp.router_count, isp.customer_count, str(isp.revenue), iso_utc(isp.created_at)])
         return csv_response("platform-isps.csv", ["Name", "Slug", "Plan", "Status", "Routers", "Customers", "Revenue KES", "Created"], rows)
     page_obj, querystring = paginate(request, isps, per_page=25)
     for isp in page_obj:
@@ -443,7 +444,7 @@ def sms_logs(request):
     if q:
         logs = logs.filter(Q(isp__name__icontains=q) | Q(to__icontains=q) | Q(provider_message_id__icontains=q))
     if request.GET.get("export") == "csv":
-        rows = [[log.isp.slug, log.to, log.purpose, log.parts, str(log.cost), log.status, log.provider, log.created_at.isoformat()] for log in logs[:2000]]
+        rows = [[log.isp.slug, log.to, log.purpose, log.parts, str(log.cost), log.status, log.provider, iso_utc(log.created_at)] for log in logs[:2000]]
         return csv_response("platform-sms-logs.csv", ["ISP", "To", "Purpose", "Parts", "Cost KES", "Status", "Provider", "Created"], rows)
     page_obj, querystring = paginate(request, logs, per_page=25)
     return render(
@@ -495,7 +496,7 @@ def wallets_page(request):
     if q:
         txns = txns.filter(Q(isp__name__icontains=q) | Q(reference__icontains=q) | Q(reason__icontains=q))
     if request.GET.get("export") == "csv":
-        rows = [[t.isp.slug, t.type, str(t.amount), str(t.balance_after), t.reference, t.reason, t.created_at.isoformat()] for t in txns[:2000]]
+        rows = [[t.isp.slug, t.type, str(t.amount), str(t.balance_after), t.reference, t.reason, iso_utc(t.created_at)] for t in txns[:2000]]
         return csv_response("platform-wallet-transactions.csv", ["ISP", "Type", "Amount KES", "Balance after", "Reference", "Reason", "Created"], rows)
     page_obj, querystring = paginate(request, txns, per_page=25)
     topups = SMSTopup.objects.select_related("isp").order_by("-created_at")
@@ -615,7 +616,7 @@ def payments_page(request):
     if q:
         payments = payments.filter(Q(reference__icontains=q) | Q(provider_reference__icontains=q) | Q(isp__name__icontains=q))
     if request.GET.get("export") == "csv":
-        rows = [[p.reference, p.isp.slug, p.plan.code, p.provider, str(p.amount), p.currency, p.status, p.paid_at.isoformat() if p.paid_at else ""] for p in payments[:2000]]
+        rows = [[p.reference, p.isp.slug, p.plan.code, p.provider, str(p.amount), p.currency, p.status, iso_utc(p.paid_at)] for p in payments[:2000]]
         return csv_response("platform-plan-payments.csv", ["Reference", "ISP", "Plan", "Provider", "Amount", "Currency", "Status", "Paid at"], rows)
     page_obj, querystring = paginate(request, payments, per_page=25)
     now = timezone.now()
@@ -822,7 +823,7 @@ def audit_page(request):
     if date_to:
         entries = entries.filter(created_at__lte=date_to)
     if request.GET.get("export") == "csv":
-        rows = [[e.action, e.target, e.actor.username if e.actor else "", e.created_at.isoformat(), e.detail] for e in entries[:2000]]
+        rows = [[e.action, e.target, e.actor.username if e.actor else "", iso_utc(e.created_at), e.detail] for e in entries[:2000]]
         return csv_response("platform-audit-log.csv", ["Action", "Target", "Actor", "Created", "Detail"], rows)
     page_obj, querystring = paginate(request, entries, per_page=25)
 
@@ -871,9 +872,7 @@ def notifications_page(request):
     from datetime import time as dt_time
 
     nairobi_now = notification_budget._nairobi_now()
-    day_start = timezone.make_aware(
-        timezone.datetime.combine(nairobi_now.date(), dt_time.min), timezone=notification_budget.NAIROBI
-    )
+    day_start = start_of_day(to_display(nairobi_now).date())
     rows = []
     for isp in Isp.objects.order_by("name")[:200]:
         budget = notification_budget.budget_snapshot(isp)

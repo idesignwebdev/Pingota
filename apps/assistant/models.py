@@ -3,6 +3,7 @@ from django.conf import settings
 from django.db import models
 
 from core.models import UUIDModel
+from core.times import format_display
 
 
 class AISetting(UUIDModel):
@@ -44,7 +45,7 @@ class AIConversation(UUIDModel):
         ordering = ["-updated_at"]
 
     def __str__(self):
-        label = self.title or self.created_at.strftime("%Y-%m-%d %H:%M")
+        label = self.title or format_display(self.created_at, "%Y-%m-%d %H:%M")
         return f"{self.isp.name}: {label}"
 
 

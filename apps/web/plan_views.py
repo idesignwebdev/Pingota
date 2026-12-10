@@ -22,6 +22,7 @@ from apps.billing.models import PlanPayment
 from apps.billing.service import fail_payment
 from apps.tenants.models import SubscriptionPlan
 from core.security import enforce_request_limit
+from core.times import iso_utc
 
 log = logging.getLogger(__name__)
 
@@ -216,9 +217,7 @@ def status_state(request, reference: str):
         {
             "status": payment.status,
             "plan": payment.plan.name,
-            "plan_ends_at": (
-                payment.period_end.isoformat() if payment.period_end else None
-            ),
+            "plan_ends_at": iso_utc(payment.period_end) or None,
             "status_url": reverse("panel:plan_status", args=[payment.reference]),
         }
     )

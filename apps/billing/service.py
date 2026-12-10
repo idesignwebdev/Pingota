@@ -15,6 +15,7 @@ from apps.billing.models import Payment, PlanPayment
 from apps.network import mikrotik
 from apps.network.models import SessionEvent
 from apps.network.provisioning import ProvisioningDeferred, activate_grant, open_grant, open_pppoe_grant
+from core.times import iso_display
 
 log = logging.getLogger(__name__)
 
@@ -156,7 +157,7 @@ def settle_plan_payment(
         "plan %s activated for %s until %s (payment %s)",
         payment.plan.code,
         isp.slug,
-        end.isoformat(),
+        iso_display(end),
         payment.reference,
     )
     try:

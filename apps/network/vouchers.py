@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from apps.network.models import AccessGrant, Customer, Voucher
 from apps.network.provisioning import ProvisioningDeferred, activate_grant, open_grant
+from core.times import today_local
 
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 log = logging.getLogger(__name__)
@@ -67,7 +68,7 @@ def redeem(isp, raw_code: str, mac: str, phone: str = ""):
         raise VoucherError("That code has already been used. Each voucher works once.")
     if voucher.state == "redeeming":
         raise VoucherError("That code is being activated. Wait a moment and check again.")
-    if voucher.expires_on and voucher.expires_on < timezone.localdate():
+    if voucher.expires_on and voucher.expires_on < today_local():
         raise VoucherError("That code expired. Ask the operator for a new one.")
 
     # Conditional update is the lock: only one request can flip unused -> redeemed.

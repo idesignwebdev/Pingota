@@ -14,6 +14,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from core.times import iso_utc
+
 from apps.helpdesk.middleware import SUPPORT_VIEW_SESSION_KEY
 from apps.helpdesk.models import CannedReply, SupportSession, Ticket, TicketMessage
 from apps.helpdesk.services import (
@@ -311,9 +313,7 @@ def support_reply(request, ticket_id):
                 "status": ticket.status,
                 "messages": [serialize_message(m, ticket, "platform") for m in created],
                 "message": serialize_message(created[0], ticket, "platform"),
-                "other_viewed_at": ticket.last_viewed_by_tenant_at.isoformat()
-                if ticket.last_viewed_by_tenant_at
-                else None,
+                "other_viewed_at": iso_utc(ticket.last_viewed_by_tenant_at) or None,
             }
         )
     if internal:
@@ -506,7 +506,7 @@ def start_support_view(request, *, isp, ticket=None, reason=""):
     request.session[SUPPORT_VIEW_SESSION_KEY] = {
         "session_id": str(session.id),
         "tenant_id": str(isp.id),
-        "expires_at": session.expires_at.isoformat(),
+        "expires_at": iso_utc(session.expires_at),
         "can_see_phones": bool(ticket and ticket.share_phone),
     }
     write_audit(

@@ -25,6 +25,7 @@ from apps.network.router_actions import write_audit_log
 from apps.network.support import build_customer_context, mark_agent_online
 from apps.web.admin_views import current_isp, log_staff_action, staff_required
 from core.security import enforce_request_limit
+from core.times import format_time, iso_utc
 
 log = logging.getLogger(__name__)
 
@@ -42,8 +43,8 @@ def _serialize_msg(msg: Message) -> dict:
         "sender_type": msg.sender_type,
         "sender_name": msg.sender_user.username if msg.sender_user else msg.sender_type,
         "body": msg.body,
-        "created_at": msg.created_at.isoformat(),
-        "time_label": msg.created_at.strftime("%H:%M"),
+        "created_at": iso_utc(msg.created_at),
+        "time_label": format_time(msg.created_at),
     }
 
 

@@ -12,6 +12,54 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.tenants.models import Isp
 from core import scheduler
+from core.times import (
+    daraja_timestamp,
+    format_display,
+    iso_display,
+    iso_utc,
+    parse_display_datetime,
+    start_of_day,
+    to_display,
+)
+
+
+class DisplayTimeTests(SimpleTestCase):
+    def test_utc_instant_renders_as_nairobi_wall_time(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        instant = datetime(2026, 12, 10, 14, 6, tzinfo=dt_timezone.utc)
+        local = to_display(instant)
+        self.assertEqual((local.hour, local.minute), (17, 6))
+        self.assertEqual(format_display(instant), "10 Dec 2026, 17:06 EAT")
+        self.assertEqual(iso_display(instant), "2026-12-10T17:06:00+03:00")
+        self.assertEqual(iso_utc(instant), "2026-12-10T14:06:00+00:00")
+
+    def test_display_conversion_can_cross_midnight(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        local = to_display(datetime(2026, 12, 10, 22, 30, tzinfo=dt_timezone.utc))
+        self.assertEqual((local.day, local.hour, local.minute), (11, 1, 30))
+
+    @override_settings(TIME_ZONE="Africa/Nairobi")
+    def test_start_of_day_is_nairobi_midnight(self):
+        from datetime import date, datetime, timezone as dt_timezone
+
+        start = start_of_day(date(2026, 12, 10))
+        self.assertEqual(start, datetime(2026, 12, 9, 21, 0, tzinfo=dt_timezone.utc))
+
+    @override_settings(TIME_ZONE="Africa/Nairobi")
+    def test_naive_user_input_is_display_wall_time(self):
+        parsed = parse_display_datetime("2026-12-10 17:06")
+        self.assertEqual(parsed.utcoffset().total_seconds(), 3 * 3600)
+
+    @override_settings(TIME_ZONE="Africa/Nairobi")
+    def test_daraja_timestamp_uses_kenyan_time(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        fixed = datetime(2026, 12, 10, 17, 6, 5, tzinfo=ZoneInfo("Africa/Nairobi"))
+        with mock.patch("core.times.local_now", return_value=fixed):
+            self.assertEqual(daraja_timestamp(), "20261210170605")
 
 
 @override_settings(SCHEDULER_ENABLED=True)

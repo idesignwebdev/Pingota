@@ -191,6 +191,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "config.middleware.DisplayTimezoneMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "config.middleware.SecurityHeadersMiddleware",
@@ -238,6 +239,9 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-ke"
+# Storage/comparison: UTC (USE_TZ). Display: this zone (see core.times and
+# DisplayTimezoneMiddleware). The container OS zone follows the same value
+# via TZ in docker-compose, so logs and `date` agree with the panel.
 TIME_ZONE = env("TIME_ZONE", "Africa/Nairobi")
 USE_I18N = True
 USE_TZ = True
@@ -442,7 +446,12 @@ NOTIFICATION_BULK_HOLD_PERCENT = int(env("NOTIFICATION_BULK_HOLD_PERCENT", "80")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"}},
+    "formatters": {
+        "plain": {
+            "format": "%(asctime)s %(levelname)s %(name)s: %(message)s",
+            "datefmt": "%Y-%m-%d %H:%M:%S %z",
+        }
+    },
     "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
     "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
 }

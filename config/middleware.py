@@ -7,6 +7,28 @@ per-tenant brand colours.
 """
 from django.conf import settings
 from django.shortcuts import redirect
+from django.utils import timezone as dj_timezone
+
+from core.times import display_tz
+
+
+class DisplayTimezoneMiddleware:
+    """Activate ``settings.TIME_ZONE`` for the request.
+
+    Storage stays UTC; this makes every template ``|date``/``|timesince``
+    and ``timezone.localtime/localdate`` call render in the display zone
+    explicitly, instead of depending on the process default.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        dj_timezone.activate(display_tz())
+        try:
+            return self.get_response(request)
+        finally:
+            dj_timezone.deactivate()
 
 
 class PlatformAdminGuardMiddleware:

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, time as dt_time
-from zoneinfo import ZoneInfo
 
 from django.contrib import messages
 from django.db.models import Q
@@ -16,9 +15,10 @@ from apps.helpdesk import announcement_services
 from apps.helpdesk.models import Announcement, AnnouncementDelivery
 from apps.tenants.models import Isp, SubscriptionPlan
 from apps.web.platform_views import platform_required, write_platform_audit
+from core.times import display_tz
 
 log = logging.getLogger(__name__)
-NAIROBI = ZoneInfo("Africa/Nairobi")
+NAIROBI = display_tz()
 
 TEMPLATES = {
     "maintenance": {
@@ -73,7 +73,7 @@ def _parse_dt(raw):
     if parsed is None:
         raise ValueError("Enter the date and time as shown by the picker.")
     if timezone.is_naive(parsed):
-        parsed = timezone.make_aware(parsed, timezone=NAIROBI)
+        parsed = parsed.replace(tzinfo=display_tz())
     return parsed
 
 

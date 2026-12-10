@@ -12,6 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.network.models import Package, Voucher
 from apps.network.vouchers import VoucherError, generate as generate_codes
 from apps.web.admin_views import _paginate, current_isp, log_staff_action, panel_required, staff_required
+from core.times import today_local
 
 
 @panel_required
@@ -99,7 +100,7 @@ def generate(request):
             "active_nav": "vouchers",
             "isp": isp,
             "packages_qs": packages_qs,
-            "today": timezone.localdate().isoformat(),
+            "today": today_local().isoformat(),
         },
     )
 

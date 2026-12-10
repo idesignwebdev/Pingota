@@ -25,6 +25,7 @@ from apps.addons.models import (
     WalletTransaction,
 )
 from apps.addons.providers import provider_for
+from core.times import start_of_day
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +131,7 @@ def _rate_allowed(tenant) -> tuple[bool, int]:
 
 
 def _daily_used(tenant) -> int:
-    start = timezone.make_aware(datetime.combine(timezone.localdate(), time.min))
+    start = start_of_day()
     return (
         SMSLog.objects.filter(isp=tenant, created_at__gte=start)
         .exclude(status__in=["failed", "refunded"])

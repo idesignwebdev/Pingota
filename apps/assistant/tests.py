@@ -28,7 +28,7 @@ from apps.assistant.services import (
 from apps.assistant.tools import run_tool
 from apps.billing.models import Payment
 from apps.helpdesk.models import Ticket
-from apps.network.models import Package
+from apps.network.models import AccessGrant, Customer, Package, Voucher
 from apps.tenants.models import Isp, PlatformAuditLog, Router
 
 User = get_user_model()
@@ -270,6 +270,74 @@ class ToolScopeTests(AssistantBase):
         result = run_tool(self.isp, self.conv, "delete_everything", {})
         self.assertIn("not available", result["error"])
 
+    def test_router_status_times_are_nairobi_not_utc(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        self.alpha_router.last_seen_at = datetime(2026, 12, 10, 10, 48, tzinfo=dt_timezone.utc)
+        self.alpha_router.save(update_fields=["last_seen_at"])
+        result = run_tool(self.isp, self.conv, "get_router_status", {})
+        row = result["routers"][0]
+        self.assertEqual(row["last_seen_at"], "2026-12-10T13:48:00+03:00")
+        self.assertNotIn("host", {k: v for k, v in row.items() if k in {"host", "api_password"}})
+
+    def test_revenue_summary_has_all_time_and_provider_breakdown(self):
+        package = Package.objects.create(
+            isp=self.isp, name="Day", price=Decimal("50.00"), duration_minutes=1440
+        )
+        now = timezone.now()
+        Payment.objects.create(
+            isp=self.isp, package=package, reference="REV-P1", amount=Decimal("100.00"),
+            status="paid", provider="mpesa", paid_at=now - timedelta(days=90),
+        )
+        Payment.objects.create(
+            isp=self.isp, package=package, reference="REV-P2", amount=Decimal("50.00"),
+            status="paid", provider="paystack", paid_at=now,
+        )
+        result = run_tool(self.isp, self.conv, "get_revenue_summary", {})
+        self.assertEqual(result["windows"]["all_time"]["KES"]["total"], "150.00")
+        self.assertEqual(result["windows"]["last_30_days"]["KES"]["total"], "50.00")
+        self.assertEqual(
+            result["breakdown_by_provider_last_30d"]["paystack"]["KES"]["total"], "50.00"
+        )
+        self.assertNotIn("mpesa", result["breakdown_by_provider_last_30d"])
+
+    def test_customer_status_counts_and_masked_lookup(self):
+        Customer.objects.create(isp=self.isp, mac_address="AA:BB:CC:DD:EE:FF", phone="254712345678")
+        Customer.objects.create(
+            isp=self.isp, mac_address="11:22:33:44:55:66", phone="254700000001", pppoe_username="alpha-home"
+        )
+        Customer.objects.create(isp=self.other, mac_address="AA:BB:CC:DD:EE:FF", phone="254712345678")
+        summary = run_tool(self.isp, self.conv, "get_customer_status", {})
+        self.assertEqual(summary["total_customers"], 2)
+        self.assertEqual(summary["pppoe_subscribers"], 1)
+        lookup = run_tool(self.isp, self.conv, "get_customer_status", {"query": "0712345678"})
+        payload = json.dumps(lookup)
+        self.assertIn("2547****678", payload)
+        self.assertNotIn("254712345678", payload)
+        self.assertEqual(len(lookup["matches"]), 1)
+
+    def test_new_tools_stay_in_tenant(self):
+        package = Package.objects.create(
+            isp=self.isp, name="Alpha Day", price=Decimal("50.00"), duration_minutes=1440
+        )
+        other_package = Package.objects.create(
+            isp=self.other, name="Beta Secret Pack", price=Decimal("77.00"), duration_minutes=1440
+        )
+        Voucher.objects.create(isp=self.other, code="BETA-CODE-1", package=other_package, state="unused")
+        Voucher.objects.create(isp=self.isp, code="ALPHA-CODE-1", package=package, state="unused")
+        packages = run_tool(self.isp, self.conv, "get_packages", {})
+        self.assertIn("Alpha Day", json.dumps(packages))
+        self.assertNotIn("Beta Secret Pack", json.dumps(packages))
+        vouchers = run_tool(self.isp, self.conv, "get_vouchers_summary", {"query": "BETA-CODE-1"})
+        self.assertIsNone(vouchers["lookup"])
+        self.assertNotIn("BETA-CODE-1", json.dumps(vouchers.get("lookup")))
+        own = run_tool(self.isp, self.conv, "get_vouchers_summary", {"query": "ALPHA-CODE-1"})
+        self.assertEqual(own["lookup"]["state"], "unused")
+        self.assertNotIn("code", own["lookup"])
+        overview = run_tool(self.isp, self.conv, "get_network_overview", {})
+        self.assertEqual(overview["customers"]["total"], 0)
+        self.assertNotIn("Beta", json.dumps(overview))
+
     def test_revenue_summary_totals_paid_only_for_this_isp(self):
         package = Package.objects.create(
             isp=self.isp, name="Day", price=Decimal("50.00"), duration_minutes=1440
@@ -392,6 +460,60 @@ class AskTests(AssistantBase):
             result = ask(self.isp, self.owner, "x" * 11, None)
         self.assertFalse(result.ok)
         self.assertEqual(result.code, "too_long")
+
+    def _paid_revenue(self, amount="3813.00"):
+        package = Package.objects.create(
+            isp=self.isp, name="Day", price=Decimal("50.00"), duration_minutes=1440
+        )
+        Payment.objects.create(
+            isp=self.isp, package=package, reference="GROUND-1",
+            amount=Decimal(amount), status="paid", provider="mpesa", paid_at=timezone.now(),
+        )
+
+    def test_invented_revenue_amount_is_replaced_with_checked_totals(self):
+        self._paid_revenue()
+        with patch(
+            "apps.assistant.client.httpx.post",
+            return_value=text_response("You earned KES 9,999.00 from M-Pesa so far."),
+        ):
+            result = ask(self.isp, self.owner, "how much have i earned so far?", None)
+        self.assertTrue(result.ok)
+        self.assertNotIn("9,999", result.message)
+        self.assertIn("3813.00", result.message)
+        self.assertIn("all time", result.message.lower())
+        self.assertTrue(
+            AIToolCall.objects.filter(tool="get_revenue_summary", isp=self.isp).exists()
+        )
+
+    def test_checked_revenue_amount_passes_through(self):
+        self._paid_revenue()
+        with patch(
+            "apps.assistant.client.httpx.post",
+            return_value=text_response("Paid all time: KES 3813.00."),
+        ):
+            result = ask(self.isp, self.owner, "how much have i earned so far?", None)
+        self.assertTrue(result.ok)
+        self.assertIn("3813.00", result.message)
+        self.assertNotIn("did not match the check", result.message)
+
+    def test_markdown_emphasis_is_stripped_but_masks_survive(self):
+        with patch(
+            "apps.assistant.client.httpx.post",
+            return_value=text_response("**Router** for 0712345678 is fine."),
+        ):
+            result = ask(self.isp, self.owner, "Where do I see routers?", None)
+        self.assertNotIn("**Router**", result.message)
+        self.assertIn("2547****678", result.message)
+
+    def test_prompt_carries_nairobi_time_rules(self):
+        with patch(
+            "apps.assistant.client.httpx.post", return_value=text_response("Check Network.")
+        ) as post:
+            ask(self.isp, self.owner, "Where do I see routers?", None)
+        system = post.call_args.kwargs["json"]["system"]
+        self.assertIn("Africa/Nairobi", system)
+        self.assertIn("NEVER convert a time", system)
+        self.assertIn("EAT", system)
 
     def test_text_reply_is_stored_with_prompt_version_and_tokens(self):
         with patch(

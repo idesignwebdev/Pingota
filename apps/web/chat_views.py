@@ -21,6 +21,7 @@ from apps.network.support import (
 from apps.tenants.models import Router
 from apps.web.portal_views import _portal_router, portal_access_json
 from core.security import enforce_identifier_limit, enforce_request_limit, get_client_ip
+from core.times import format_time, iso_utc
 
 
 def _token_from_request(request) -> str:
@@ -38,8 +39,8 @@ def _serialize_message(msg: Message) -> dict:
         "id": str(msg.id),
         "sender_type": msg.sender_type,
         "body": msg.body,
-        "created_at": msg.created_at.isoformat(),
-        "time_label": msg.created_at.strftime("%H:%M"),
+        "created_at": iso_utc(msg.created_at),
+        "time_label": format_time(msg.created_at),
     }
 
 

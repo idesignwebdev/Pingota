@@ -20,11 +20,12 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, time as dt_time, timedelta, timezone as dt_timezone
-from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
+
+from core.times import display_tz, start_of_day, to_display
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +34,9 @@ NORMAL = "normal"
 BULK = "bulk"
 CLASSES = {CRITICAL, NORMAL, BULK}
 
-NAIROBI = ZoneInfo("Africa/Nairobi")
+# The display zone from settings (Africa/Nairobi by default). Kept under the
+# old name: platform views and tests import ``notifications.NAIROBI``.
+NAIROBI = display_tz()
 
 _MEMORY_LOCK = threading.Lock()
 _MEMORY: dict[str, tuple[int, float]] = {}
@@ -50,7 +53,7 @@ class Decision:
 
 def _nairobi_now() -> datetime:
     """One place that reads the clock, so tests can pin the Nairobi day."""
-    return datetime.now(tz=NAIROBI)
+    return to_display(timezone.now())
 
 
 def limits_enabled() -> bool:
@@ -125,17 +128,17 @@ def _warn_cache_failure(exc: Exception) -> None:
 
 
 def _day_stamp(now: datetime | None = None) -> str:
-    return (now or _nairobi_now()).date().isoformat()
+    return to_display(now or _nairobi_now()).date().isoformat()
 
 
 def _day_ttl(now: datetime | None = None) -> int:
-    current = now or _nairobi_now()
+    current = to_display(now or _nairobi_now())
     midnight = datetime.combine(current.date() + timedelta(days=1), dt_time.min, tzinfo=NAIROBI)
     return max(60, int((midnight - current).total_seconds()) + 60)
 
 
 def _hour_bucket(now: datetime | None = None) -> int:
-    current = now or _nairobi_now()
+    current = to_display(now or _nairobi_now())
     return int(current.timestamp() // 3600)
 
 
@@ -457,9 +460,7 @@ def budget_snapshot(isp) -> dict:
         try:
             from apps.tenants.models import NotificationLog
 
-            start = timezone.make_aware(
-                datetime.combine(now.date(), dt_time.min), timezone=NAIROBI
-            )
+            start = start_of_day(to_display(now).date())
             qs = NotificationLog.objects.filter(isp=isp, created_at__gte=start)
             blocked_today = qs.filter(status="blocked").count()
             sent_today = qs.filter(status="sent").count()

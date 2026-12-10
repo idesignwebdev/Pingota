@@ -17,10 +17,11 @@ from apps.assistant.models import AIFeedback, AIMessage, AIConversation, AIPolic
 from apps.assistant.services import global_ai_enabled, set_global_ai
 from apps.tenants.models import Isp, PlatformAuditLog
 from apps.web.platform_views import owner_required, paginate, platform_required, write_platform_audit
+from core.times import start_of_day
 
 
 def _today():
-    return timezone.make_aware(datetime.combine(timezone.localdate(), time.min))
+    return start_of_day()
 
 
 def _ai_config() -> dict:

@@ -8,6 +8,7 @@ from django.core.cache import cache
 
 from apps.billing.models import Payment
 from apps.network.models import AccessGrant, Customer
+from core.times import format_display
 
 CHAT_SIGNER_SALT = "pingota-support-chat"
 MAX_MESSAGE_LENGTH = 500
@@ -90,7 +91,7 @@ def build_customer_context(isp, *, mac: str = "", ip: str = "", router=None, cus
     if last_payment is not None:
         payment_info = {
             "amount": f"{last_payment.currency} {last_payment.amount:,.0f}",
-            "time": (last_payment.paid_at or last_payment.created_at).strftime("%d %b %H:%M"),
+            "time": format_display(last_payment.paid_at or last_payment.created_at, "%d %b %H:%M"),
             "mpesa_code": last_payment.mpesa_receipt or last_payment.provider_reference or "-",
             "status": last_payment.status,
             "reference": last_payment.reference,

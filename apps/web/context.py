@@ -3,6 +3,8 @@ import logging
 from django.conf import settings
 from django.utils import timezone
 
+from core.times import today_local
+
 log = logging.getLogger(__name__)
 
 
@@ -60,7 +62,7 @@ def branding(request):
         "brand_tagline": "Hotspot billing and network control",
         "current_isp": isp,
         "brand_color": (isp.brand_color if isp else "#1F6FEB"),
-        "year": timezone.now().year,
+        "year": today_local().year,
         "currency": (isp.currency if isp else settings.PAYMENT_DEFAULT_CURRENCY),
         "help_unread_count": help_unread_count,
         "announcement_toasts": announcement_toasts,

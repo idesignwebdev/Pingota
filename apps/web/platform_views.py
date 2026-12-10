@@ -31,6 +31,7 @@ from apps.addons.models import Addon, TenantAddon, Wallet, WalletTransaction
 from apps.addons.services import adjust_wallet, tenant_has_addon
 from apps.tenants.models import Isp, PlatformAuditLog
 from core.security import get_client_ip
+from core.times import end_of_day, start_of_day
 
 log = logging.getLogger(__name__)
 
@@ -185,8 +186,7 @@ def parse_date_range(request):
             parsed = datetime.strptime(raw, "%Y-%m-%d").date()
         except ValueError:
             return None
-        base = timezone.make_aware(datetime.combine(parsed, time.max if end else time.min))
-        return base
+        return end_of_day(parsed) if end else start_of_day(parsed)
 
     return bound("date_from"), bound("date_to", end=True)
 

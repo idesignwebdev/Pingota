@@ -24,6 +24,7 @@ from apps.assistant.prompt import (
     public_unavailable_message,
 )
 from apps.assistant.services import global_ai_enabled
+from core.times import today_local
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ def public_available() -> bool:
 
 
 def _budget_key() -> str:
-    return f"assistant:public:tokens:{timezone.localdate():%Y-%m-%d}"
+    return f"assistant:public:tokens:{today_local():%Y-%m-%d}"
 
 
 def public_tokens_today() -> int:

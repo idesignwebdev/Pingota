@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import base64
 import logging
-from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal
 
 import httpx
 from django.conf import settings
+
+from core.times import daraja_timestamp
 
 log = logging.getLogger(__name__)
 
@@ -129,7 +130,7 @@ def _stk_push(cfg, payment, phone: str, *, callback_url: str, description: str) 
     if amount != amount.to_integral_value():
         raise MpesaError("This payment must be a whole shilling amount for M-Pesa")
 
-    timestamp = datetime.now(dt_timezone.utc).strftime("%Y%m%d%H%M%S")
+    timestamp = daraja_timestamp()
     password = base64.b64encode(f"{shortcode}{cfg.get_passkey()}{timestamp}".encode()).decode()
 
     payload = {
@@ -227,7 +228,7 @@ def query_stk_status(payment) -> dict:
         raise MpesaError("No checkout request ID recorded")
 
     shortcode = cfg.get_shortcode()
-    timestamp = datetime.now(dt_timezone.utc).strftime("%Y%m%d%H%M%S")
+    timestamp = daraja_timestamp()
     password = base64.b64encode(f"{shortcode}{cfg.get_passkey()}{timestamp}".encode()).decode()
 
     payload = {

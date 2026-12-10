@@ -28,6 +28,8 @@ from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
 
+from core.times import format_date
+
 log = logging.getLogger(__name__)
 
 #: At most this many messages are in flight at once. A dead SMTP host then costs
@@ -472,7 +474,7 @@ def plan_payment_email(payment) -> None:
             "amount": f"{payment.currency} {payment.amount:,.0f}",
             "provider": payment.provider.upper(),
             "reference": payment.reference,
-            "period_end": payment.period_end.strftime("%d %b %Y") if payment.period_end else "",
+            "period_end": format_date(payment.period_end) if payment.period_end else "",
         },
         isp=isp,
         classification="normal",

@@ -28,6 +28,7 @@ from apps.helpdesk.services import (
 from apps.tenants.models import AuditLog
 from apps.web.admin_views import current_isp, log_staff_action, owner_required, staff_required
 from core.security import enforce_request_limit
+from core.times import iso_utc
 from django.core.files.storage import default_storage
 
 log = logging.getLogger(__name__)
@@ -167,9 +168,7 @@ def help_ticket_reply(request, ticket_id):
                 "status": ticket.status,
                 "messages": [serialize_message(message, ticket, "tenant")],
                 "message": serialize_message(message, ticket, "tenant"),
-                "other_viewed_at": ticket.last_viewed_by_platform_at.isoformat()
-                if ticket.last_viewed_by_platform_at
-                else None,
+                "other_viewed_at": iso_utc(ticket.last_viewed_by_platform_at) or None,
             }
         )
     messages.success(request, "Reply sent.")

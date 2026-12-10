@@ -44,6 +44,8 @@ services:
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
       RUN_SCHEDULER: ${RUN_SCHEDULER:-true}
       TIME_ZONE: ${TIME_ZONE:-Africa/Nairobi}
+      # OS/logs follow the app display zone; storage stays UTC instants.
+      TZ: ${TIME_ZONE:-Africa/Nairobi}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       WEB_THREADS: ${WEB_THREADS:-4}
       # Push alerts via ntfy (https://ntfy.sh or self-hosted)

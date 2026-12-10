@@ -30,6 +30,7 @@ from apps.network.mikrotik import hotspot_user_name, normalise_mac
 from apps.network.models import AccessGrant, Package
 from apps.tenants.models import Isp, Router
 from core.security import enforce_identifier_limit, enforce_request_limit
+from core.times import format_display, iso_utc
 
 
 def _safe_hotspot_url(raw: str) -> str:
@@ -546,7 +547,7 @@ def voucher_state(request, isp, grant_id):
             "payment": None,
             "grant": {
                 "state": grant.state if is_live else "pending",
-                "expires_at": grant.expires_at.isoformat(),
+                "expires_at": iso_utc(grant.expires_at),
                 "seconds_left": grant.seconds_left,
                 "package": grant.package.name,
             },
@@ -753,7 +754,7 @@ def reconcile(request, isp):
                 "portal/error.html",
                 {
                     "isp": isp,
-                    "message": f"Pass with support code {grant.display_support_code} ended on {grant.expires_at.strftime('%d %b, %H:%M')}. Buy another pass to get online.",
+                    "message": f"Pass with support code {grant.display_support_code} ended on {format_display(grant.expires_at, '%d %b, %H:%M')}. Buy another pass to get online.",
                 },
                 status=400,
             )
@@ -804,7 +805,7 @@ def status_state(request, isp, reference: str):
             "grant": (
                 {
                     "state": grant.state,
-                    "expires_at": grant.expires_at.isoformat(),
+                    "expires_at": iso_utc(grant.expires_at),
                     "seconds_left": grant.seconds_left,
                     "package": grant.package.name,
                 }

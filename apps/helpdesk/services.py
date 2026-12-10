@@ -20,6 +20,7 @@ from apps.billing.models import Payment
 from apps.helpdesk.models import Ticket, TicketMessage
 from apps.network.models import SessionEvent
 from core.mailer import send_raw
+from core.times import iso_display, iso_utc, parse_display_datetime, to_display
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ def build_ticket_context(isp) -> dict:
         {
             "name": router.name,
             "status": router.health_label,
-            "last_seen": router.last_seen_at.isoformat() if router.last_seen_at else "",
+            "last_seen": iso_display(router.last_seen_at),
         }
         for router in isp.routers.all()[:12]
     ]
@@ -54,7 +55,7 @@ def build_ticket_context(isp) -> dict:
         {
             "event": event.event,
             "detail": (event.detail or "")[:220],
-            "at": event.created_at.isoformat(),
+            "at": iso_display(event.created_at),
         }
         for event in SessionEvent.objects.filter(isp=isp, level="error").order_by("-created_at")[:5]
     ]
@@ -67,7 +68,7 @@ def build_ticket_context(isp) -> dict:
             "currency": payment.currency,
             "status": payment.status,
             "provider": payment.provider,
-            "created_at": payment.created_at.isoformat(),
+            "created_at": iso_display(payment.created_at),
             "callback_status": (
                 "settled"
                 if payment.status == "paid"
@@ -76,13 +77,13 @@ def build_ticket_context(isp) -> dict:
         }
     return {
         "plan": isp.plan_label,
-        "plan_ends_at": isp.plan_ends_at.isoformat() if isp.plan_ends_at else "",
-        "trial_ends_at": isp.trial_ends_at.isoformat() if isp.trial_ends_at else "",
+        "plan_ends_at": iso_display(isp.plan_ends_at),
+        "trial_ends_at": iso_display(isp.trial_ends_at),
         "routers": routers,
         "recent_errors": errors,
         "last_payment": last_payment,
         "sms_enabled": tenant_has_addon(isp, "sms"),
-        "generated_at": timezone.now().isoformat(),
+        "generated_at": iso_display(timezone.now()),
     }
 
 
@@ -299,7 +300,7 @@ def _cache_timestamp(key: str, max_age_seconds: int):
     if at is None:
         return None
     if timezone.is_naive(at):
-        at = timezone.make_aware(at, timezone.get_current_timezone())
+        at = parse_display_datetime(at)
     if timezone.now() - at > timedelta(seconds=max_age_seconds):
         return None
     return at
@@ -307,7 +308,7 @@ def _cache_timestamp(key: str, max_age_seconds: int):
 
 def set_typing(ticket: Ticket, role: str) -> None:
     try:
-        cache.set(typing_cache_key(ticket.pk, role), timezone.now().isoformat(), TYPING_TTL_SECONDS)
+        cache.set(typing_cache_key(ticket.pk, role), iso_utc(timezone.now()), TYPING_TTL_SECONDS)
     except Exception:  # noqa: BLE001
         pass
 
@@ -319,7 +320,7 @@ def is_typing(ticket_id, role: str) -> bool:
 def heartbeat(ticket: Ticket, role: str) -> None:
     try:
         cache.set(
-            presence_cache_key(ticket.pk, role), timezone.now().isoformat(), PRESENCE_TTL_SECONDS
+            presence_cache_key(ticket.pk, role), iso_utc(timezone.now()), PRESENCE_TTL_SECONDS
         )
     except Exception:  # noqa: BLE001
         pass
@@ -347,7 +348,7 @@ def other_presence(ticket: Ticket, viewer_role: str) -> dict:
     return {
         "other_role": role,
         "other_online": cached is not None,
-        "other_last_seen_at": last_seen.isoformat() if last_seen else None,
+        "other_last_seen_at": iso_utc(last_seen) or None,
     }
 
 
@@ -392,11 +393,11 @@ def serialize_message(message: TicketMessage, ticket: Ticket, viewer_role: str) 
         "author_name": name,
         "initials": initials,
         "body": message.body,
-        "created_at": message.created_at.isoformat() if message.created_at else None,
+        "created_at": iso_utc(message.created_at) or None,
         "is_internal": bool(message.is_internal),
         "mine": _is_mine(message, viewer_role),
         "seen": seen,
-        "seen_at": viewed_by_other.isoformat() if seen and viewed_by_other else None,
+        "seen_at": iso_utc(viewed_by_other) or None,
         "attachment_name": message.attachment_name or "",
         "attachment_url_name": (
             "panel:help_attachment" if viewer_role == "tenant" else "platform:support_attachment"
@@ -420,11 +421,11 @@ def build_thread_items(ticket: Ticket, messages, viewer_role: str) -> list[dict]
     lines, and chat messages with grouping (head only on the first of a
     run from the same sender on the same day)."""
     items: list[dict] = []
-    today = timezone.localtime(timezone.now()).date()
+    today = to_display(timezone.now()).date()
     prev_day = None
     prev_group = None
     for message in messages:
-        created = timezone.localtime(message.created_at) if message.created_at else timezone.now()
+        created = to_display(message.created_at) if message.created_at else to_display(timezone.now())
         day = created.date()
         if day != prev_day:
             items.append(
@@ -476,7 +477,7 @@ def _after_queryset(qs, ticket: Ticket, after_raw: str):
     parsed = parse_datetime(after_raw)
     if parsed is not None:
         if timezone.is_naive(parsed):
-            parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+            parsed = parse_display_datetime(parsed)
         return qs.filter(created_at__gt=parsed)
     return qs.none()
 
@@ -531,7 +532,7 @@ def poll_ticket(ticket: Ticket, viewer_role: str, after_raw: str = "") -> dict:
         "messages": [serialize_message(m, ticket, viewer_role) for m in messages],
         "typing": is_typing(ticket.pk, role),
         **presence,
-        "other_viewed_at": viewed_by_other.isoformat() if viewed_by_other else None,
+        "other_viewed_at": iso_utc(viewed_by_other) or None,
         "unread_count": global_unread_count(ticket, viewer_role),
         "support_hours_label": SUPPORT_HOURS_LABEL,
     }

@@ -192,7 +192,8 @@ class ConfirmationFlowTests(TestCase):
             "/admin/login/", {"username": "owner", "password": "owner-pass-123"}
         )
 
-        self.assertRedirects(response, "/django-admin/", fetch_redirect_response=False)
+        # Platform staff (superusers included) land on the platform console.
+        self.assertRedirects(response, "/platform/", fetch_redirect_response=False)
 
     def test_team_invites_are_confirmed_by_the_owner(self):
         from apps.web.tests import operator_for
