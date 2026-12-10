@@ -427,6 +427,9 @@ class SecurityHeaderTests(TestCase):
             response["Referrer-Policy"], "strict-origin-when-cross-origin"
         )
         self.assertIn("object-src 'none'", response["Content-Security-Policy"])
+        # Cloudflare's injected analytics beacon must not be blocked.
+        self.assertIn("https://static.cloudflareinsights.com", response["Content-Security-Policy"])
+        self.assertIn("connect-src 'self' https://cloudflareinsights.com", response["Content-Security-Policy"])
 
     @override_settings(
         SECURE_HSTS_SECONDS=31536000,

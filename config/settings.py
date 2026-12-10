@@ -249,6 +249,12 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # Only the two webfonts are remote; everything else is same-origin.
 CSP_STYLE_SRC = env_list("CSP_STYLE_SRC", "'self',https://fonts.googleapis.com")
 CSP_FONT_SRC = env_list("CSP_FONT_SRC", "'self',https://fonts.gstatic.com,data:")
+# Cloudflare's auto-injected Web Analytics beacon (beacon.min.js) is blocked
+# unless its origins are named here; unpkg serves the Leaflet map script.
+CSP_SCRIPT_SRC = env_list(
+    "CSP_SCRIPT_SRC", "'self',https://unpkg.com,https://static.cloudflareinsights.com"
+)
+CSP_CONNECT_SRC = env_list("CSP_CONNECT_SRC", "'self',https://cloudflareinsights.com")
 # The manifest backend needs collectstatic first, which runserver and tests do
 # not do. Production (DEBUG off) gets hashed, compressed files.
 STATICFILES_STORAGE = (

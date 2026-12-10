@@ -59,13 +59,15 @@ class SecurityHeadersMiddleware:
         if "Content-Security-Policy" not in response:
             style = " ".join(settings.CSP_STYLE_SRC) + " 'unsafe-inline'"
             font = " ".join(settings.CSP_FONT_SRC)
+            script = " ".join(settings.CSP_SCRIPT_SRC) + " 'unsafe-inline'"
+            connect = " ".join(settings.CSP_CONNECT_SRC)
             response["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 f"style-src {style} https://unpkg.com; "
                 f"font-src {font}; "
                 "img-src 'self' data: https://*.tile.openstreetmap.org; "
-                "script-src 'self' 'unsafe-inline' https://unpkg.com; "
-                "connect-src 'self'; "
+                f"script-src {script}; "
+                f"connect-src {connect}; "
                 "object-src 'none'; "
                 "frame-ancestors 'none'; "
                 "base-uri 'self'; "
