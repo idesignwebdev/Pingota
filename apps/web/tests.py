@@ -211,6 +211,12 @@ class PanelNavigationTests(TestCase):
         self.assertContains(response, 'href="/support/"')
         self.assertContains(response, 'href="/support/#quick-help"')
 
+    def test_marketing_footer_has_phone_and_attribution(self):
+        response = self.client.get("/")
+        self.assertContains(response, 'href="tel:+254115709680"')
+        self.assertContains(response, 'href="https://idesignweb.co.ke"')
+        self.assertContains(response, "A product of")
+
     def test_owner_can_still_open_django_admin(self):
         owner = get_user_model().objects.create_superuser(
             username="owner", email="owner@example.com", password="owner-pass-123"
