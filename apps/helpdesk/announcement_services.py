@@ -71,7 +71,10 @@ def visible_announcements(isp, role, *, active_only: bool = False) -> list:
         # non-active listing keeps the Python effective-status handling.
         from django.db.models import Q
 
-        qs = qs.filter(status="published").filter(
+        # Scheduled announcements stay status="scheduled" after their start
+        # (they go live by effective status), so both states are admitted
+        # here and is_active() below makes the final call.
+        qs = qs.filter(status__in=["published", "scheduled"]).filter(
             Q(starts_at__isnull=True) | Q(starts_at__lte=now)
         ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
     else:

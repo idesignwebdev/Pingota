@@ -101,6 +101,23 @@ class PanelAnnouncementTests(TestCase):
         self.assertTrue(ended.is_active() is False)
         self.assertTrue(live.is_active())
 
+    def test_scheduled_announcement_toasts_once_its_window_opens(self):
+        # Scheduled rows keep status="scheduled" forever; going live is an
+        # effective-status calculation, so the toast query must admit them.
+        announcement(
+            "Timed feature notice", status="scheduled", starts_at=NOW + timedelta(hours=2),
+            ends_at=NOW + timedelta(days=1),
+        )
+        due = announcement(
+            "Due scheduled notice", status="scheduled", starts_at=NOW - timedelta(minutes=5),
+            ends_at=NOW + timedelta(days=1),
+        )
+        self.client.force_login(self.alpha_owner)
+        overview = self.client.get(reverse("panel:overview"))
+        self.assertContains(overview, "Due scheduled notice")
+        self.assertNotContains(overview, "Timed feature notice")
+        self.assertTrue(due.is_active())
+
     def test_dismiss_is_per_user_and_persistent(self):
         item = announcement("Dismissable notice")
         self.client.force_login(self.alpha_owner)
@@ -246,6 +263,38 @@ class PlatformAnnouncementTests(TestCase):
             self.assertEqual(sms.call_count, 1)
         self.assertEqual(AnnouncementDelivery.objects.get(announcement=item, channel="sms").status, "sent")
         self.assertFalse(SMSLog.objects.filter(isp=self.alpha).exists())
+
+    def test_scheduled_announcement_delivers_when_its_window_opens(self):
+        starts = (timezone.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")
+        ends = (timezone.now() + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
+        self.client.post(
+            reverse("platform:announcement_create"),
+            self.form_data(
+                title="Timed notice", severity="normal", starts_at=starts, ends_at=ends,
+                channel_sms="on", intent="schedule",
+            ),
+        )
+        item = Announcement.objects.get(title="Timed notice")
+        self.assertEqual(item.status, "scheduled")
+        with mock.patch("apps.helpdesk.announcement_services.send_raw", return_value=True) as mail, \
+             mock.patch("apps.helpdesk.announcement_services.platform_send_sms", return_value=(True, "sent")) as sms:
+            # Before the window opens, a drain queues and sends nothing.
+            announcement_services.drain_deliveries(limit=10)
+            self.assertEqual(mail.call_count, 0)
+            self.assertFalse(AnnouncementDelivery.objects.filter(announcement=item).exists())
+            # Once the start time is reached, the scheduler's drain queues
+            # the deliveries and sends email + SMS exactly once.
+            Announcement.objects.filter(pk=item.pk).update(
+                starts_at=timezone.now() - timedelta(minutes=1)
+            )
+            announcement_services.drain_deliveries(limit=10)
+            announcement_services.drain_deliveries(limit=10)
+            self.assertEqual(mail.call_count, 1)
+            self.assertEqual(sms.call_count, 1)
+        statuses = set(
+            AnnouncementDelivery.objects.filter(announcement=item).values_list("status", flat=True)
+        )
+        self.assertEqual(statuses, {"sent"})
 
     def test_email_optout_skips_non_critical_only(self):
         self.alpha.announcement_email_optout = True

@@ -15,7 +15,7 @@ from apps.helpdesk import announcement_services
 from apps.helpdesk.models import Announcement, AnnouncementDelivery
 from apps.tenants.models import Isp, SubscriptionPlan
 from apps.web.platform_views import platform_required, write_platform_audit
-from core.times import display_tz
+from core.times import display_tz, format_display
 
 log = logging.getLogger(__name__)
 NAIROBI = display_tz()
@@ -46,6 +46,16 @@ TEMPLATES = {
         "severity": "important",
     },
 }
+
+
+def _saved_message(announcement, intent):
+    if intent == "publish":
+        return "Announcement published — sending now."
+    if intent == "schedule" and announcement.starts_at:
+        return f"Announcement scheduled for {format_display(announcement.starts_at, '%d %b %H:%M')}. It sends when that time arrives."
+    if announcement.status == "draft":
+        return "Draft saved. It will not send until you publish or schedule it."
+    return "Announcement saved."
 
 
 def _audit(request, action, announcement, detail=""):
@@ -280,7 +290,7 @@ def announcement_create(request):
         messages.error(request, error)
         return _render_form(request, announcement, values, is_new=True)
     _audit(request, "create" if intent == "draft" else intent, announcement)
-    messages.success(request, "Announcement saved.")
+    messages.success(request, _saved_message(announcement, intent))
     return redirect("platform:announcements")
 
 
@@ -313,7 +323,7 @@ def announcement_update(request, announcement_id):
         messages.error(request, error)
         return _render_form(request, announcement, values)
     _audit(request, "edit", announcement, detail=f"intent={intent}")
-    messages.success(request, "Announcement saved.")
+    messages.success(request, _saved_message(announcement, intent))
     return redirect("platform:announcements")
 
 
@@ -341,7 +351,10 @@ def announcement_action(request, announcement_id):
         announcement.status = "scheduled"
         announcement.save(update_fields=["status", "updated_at"])
         _audit(request, "schedule", announcement)
-        messages.success(request, "Announcement scheduled.")
+        messages.success(
+            request,
+            f"Announcement scheduled for {format_display(announcement.starts_at, '%d %b %H:%M')}. It sends when that time arrives.",
+        )
     elif action == "archive":
         announcement.status = "archived"
         announcement.save(update_fields=["status", "updated_at"])
