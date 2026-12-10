@@ -157,10 +157,13 @@ class PanelAnnouncementTests(TestCase):
     def test_removed_pages_are_not_linked_in_nav(self):
         self.client.force_login(self.alpha_owner)
         overview = self.client.get(reverse("panel:overview"))
-        self.assertNotContains(overview, 'href="/admin/support/"')
+        self.assertContains(overview, 'href="/admin/support/"')
+        self.assertContains(overview, ">Customer chat</a>")
+        # Help is not in the nav any more; the one remaining link to it is
+        # the floating dock button.
+        self.assertEqual(overview.content.decode("utf-8", "replace").count('href="/admin/help/"'), 1)
         self.assertNotContains(overview, 'href="/admin/announcements/"')
         self.assertNotContains(overview, 'href="/admin/sms/"')
-        self.assertNotContains(overview, ">Customer chat</a>")
         self.assertEqual(self.client.get("/admin/sms/").status_code, 404)
 
     def test_announcement_email_toggle_lives_on_settings(self):

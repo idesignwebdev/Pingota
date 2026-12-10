@@ -4,7 +4,7 @@
 
 Pingota is hotspot billing and network control for Kenyan ISPs. Each ISP gets its own panel at its own web address. Customers see a captive portal, choose a package, pay with M-Pesa or a voucher, and the router opens access.
 
-The panel is split into Overview, Live access, Network, Customers, Packages, Revenue, Vouchers, Customer chat, Help, Team, SMS, and Settings. Owners see every section. Staff and technicians see operational sections but not owner billing decisions. Read-only members can look but not change anything.
+The panel is split into Overview, Live access, Network, Customers, Packages, Revenue, Vouchers, Customer chat, Team, Notifications (including SMS), and Settings. Help tickets open from the floating Help button, not the top nav. Owners see every section. Staff and technicians see operational sections but not owner billing decisions. Read-only members can look but not change anything.
 
 ## Routers and onboarding
 

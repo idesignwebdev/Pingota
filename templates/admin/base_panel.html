@@ -22,9 +22,7 @@
           <a href="/admin/packages/" {% if active_nav == "packages" %}aria-current="page"{% endif %}>Packages</a>
           <a href="/admin/vouchers/" {% if active_nav == "vouchers" %}aria-current="page"{% endif %}>Vouchers</a>
           <a href="/admin/network/" {% if active_nav == "network" %}aria-current="page"{% endif %}>Network</a>
-          <a href="/admin/help/" {% if active_nav == "help" %}aria-current="page"{% endif %}>
-            Help{% if help_unread_count %} <span class="badge badge--warn" data-help-unread>{{ help_unread_count }}</span>{% endif %}
-          </a>
+          <a href="/admin/support/" {% if active_nav == "support" %}aria-current="page"{% endif %}>Customer chat</a>
           <a href="/admin/revenue/" {% if active_nav == "revenue" %}aria-current="page"{% endif %}>Revenue</a>
           {% if request.membership.role == "owner" %}
             <a href="/admin/team/" {% if active_nav == "team" %}aria-current="page"{% endif %}>Team</a>
