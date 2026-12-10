@@ -32,7 +32,6 @@
           This router is installed and reporting normally. The onboarding script is hidden now that credentials are active on the router.
         </p>
       {% else %}
-        <h3 style="margin-bottom:4px">Installed — connection check failed</h3>
         <p class="small">
           This router was previously installed{% if router.installed_at %} ({{ router.installed_at|date:"d M Y, H:i" }}){% endif %},
           but the last health check did not succeed. Verify the router is powered on and can reach the tunnel, or regenerate credentials to reinstall.

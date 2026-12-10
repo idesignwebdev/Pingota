@@ -1,0 +1,11 @@
+{% if messages %}
+<div id="toast-root" class="toast-root" role="status" aria-live="polite">
+  {% for message in messages %}
+    <div class="toast toast--{{ message.level_tag }}"{% if message.level_tag == 'error' %} role="alert"{% endif %}>
+      <span class="toast__icon" aria-hidden="true">{% if message.level_tag == 'success' %}✓{% elif message.level_tag == 'error' or message.level_tag == 'warning' %}!{% else %}i{% endif %}</span>
+      <span class="toast__text">{% if message.level_tag == 'error' %}<span class="sr-only">Error: </span>{% elif message.level_tag == 'warning' %}<span class="sr-only">Warning: </span>{% elif message.level_tag == 'success' %}<span class="sr-only">Success: </span>{% endif %}{{ message }}</span>
+      <button type="button" class="toast__close" aria-label="Dismiss message">&times;</button>
+    </div>
+  {% endfor %}
+</div>
+{% endif %}

@@ -921,3 +921,57 @@ class RouterInstallStateTests(TestCase):
         self.assertContains(response, "Hotspot not running")
         self.assertContains(response, "# corrected script")
         self.assertContains(response, "paste the install script again")
+
+
+class ToastMessageTests(TestCase):
+    def setUp(self):
+        self.isp = Isp.objects.create(name="Net", slug="net")
+        self.operator = operator_for(self.isp)
+        self.client.force_login(self.operator)
+
+    def _payload(self, **overrides):
+        data = {
+            "name": "Toasty",
+            "kind": "hourly",
+            "price": "50",
+            "duration_units": "hours",
+            "duration_value": "8",
+            "download_kbps": "0",
+            "upload_kbps": "0",
+            "device_limit": "1",
+            "sort_order": "0",
+            "is_active": "on",
+        }
+        data.update(overrides)
+        return data
+
+    def test_success_flash_renders_once_as_toast(self):
+        resp = self.client.post("/admin/packages/add/", self._payload())
+        self.assertEqual(resp.status_code, 302)
+        page = self.client.get(resp["Location"])
+        self.assertContains(page, 'id="toast-root"', count=1)
+        self.assertContains(page, "toast--success", count=1)
+        self.assertContains(page, "Package created", count=1)
+        again = self.client.get("/admin/packages/")
+        self.assertNotContains(again, "Package created")
+
+    def test_error_flash_renders_once_as_toast(self):
+        resp = self.client.post("/admin/packages/add/", self._payload(price="not-money"))
+        self.assertEqual(resp.status_code, 302)
+        page = self.client.get(resp["Location"])
+        self.assertContains(page, "toast--error", count=1)
+        self.assertContains(
+            page,
+            "Check the price, duration, speed, device limit and data allowance",
+            count=1,
+        )
+
+    def test_message_level_tags_are_mapped(self):
+        from django.conf import settings
+        from django.contrib import messages
+
+        self.assertEqual(settings.MESSAGE_TAGS[messages.DEBUG], "info")
+        self.assertEqual(settings.MESSAGE_TAGS[messages.INFO], "info")
+        self.assertEqual(settings.MESSAGE_TAGS[messages.SUCCESS], "success")
+        self.assertEqual(settings.MESSAGE_TAGS[messages.WARNING], "warning")
+        self.assertEqual(settings.MESSAGE_TAGS[messages.ERROR], "error")

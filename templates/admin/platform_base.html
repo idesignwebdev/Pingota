@@ -22,14 +22,7 @@
   </div>
   <main class="panel__body" id="main">
     <div class="wrap">
-      {% if messages %}
-        <div class="stack-8" style="margin-bottom:20px">
-          {% for message in messages %}
-            <div class="alert {% if message.tags == 'error' %}alert--err{% elif message.tags == 'warning' %}alert--warn{% else %}alert--ok{% endif %}"
-                 role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
-          {% endfor %}
-        </div>
-      {% endif %}
+      {% include "partials/messages.html" %}
       {% block platform %}{% endblock %}
     </div>
   </main>

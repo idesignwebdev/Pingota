@@ -26,11 +26,7 @@
       </div>
     {% endif %}
 
-    {% if messages %}
-      {% for message in messages %}
-        <div class="alert alert--ok" role="status">{{ message }}</div>
-      {% endfor %}
-    {% endif %}
+    {% include "partials/messages.html" %}
 
     <form method="post" action="{{ request.path }}" class="stack-16" data-busy="Signing in" data-enable-when-valid>
       {% csrf_token %}

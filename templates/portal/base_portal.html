@@ -2,6 +2,7 @@
 {% block theme_color %}#1C1917{% endblock %}
 {% block body_class %}portal-page{% endblock %}
 {% block body %}
+{% include "partials/messages.html" %}
 <div class="portal">
   {% if isp %}
   <nav class="portal__tabs" aria-label="Portal sections">

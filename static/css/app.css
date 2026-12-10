@@ -2294,6 +2294,125 @@ tbody tr:hover {
   }
 }
 
+/* Flash toasts (warm charcoal + orange, matching the portal chat widget).
+   Fade timing mirrors FADE_MS in static/js/toast.js. */
+.toast-root {
+  position: fixed;
+  top: calc(var(--space-4) + env(safe-area-inset-top, 0px));
+  right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  background: #1C1917;
+  color: #FBF6EC;
+  border: 1px solid rgba(251, 246, 236, 0.14);
+  border-left: 3px solid #A8A29E;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 12px 32px rgba(20, 33, 61, 0.28);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.toast--success {
+  border-left-color: var(--orange);
+}
+
+.toast--warning {
+  border-left-color: #F5B544;
+}
+
+.toast--error {
+  border-left-color: #E4572E;
+}
+
+.toast.is-leaving {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.toast__icon {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: #292524;
+  color: #FBF6EC;
+  border: 1px solid rgba(251, 246, 236, 0.25);
+}
+
+.toast--success .toast__icon {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #1C1917;
+}
+
+.toast--warning .toast__icon {
+  background: #F5B544;
+  border-color: #F5B544;
+  color: #1C1917;
+}
+
+.toast--error .toast__icon {
+  background: #E4572E;
+  border-color: #E4572E;
+  color: #FBF6EC;
+}
+
+.toast__text {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.toast__close {
+  flex: 0 0 auto;
+  background: none;
+  border: 0;
+  color: #FBF6EC;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.toast__close:hover {
+  color: var(--orange);
+}
+
+@media (max-width: 600px) {
+  .toast-root {
+    left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
+    right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
+}
+
 /* Voucher print sheet. */
 .sheet {
   padding: var(--space-5);
