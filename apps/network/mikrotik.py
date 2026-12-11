@@ -16,7 +16,7 @@ Deliberate differences from the original Node helper:
   durations) before they reach the wire.
 
 The API user configured on the router should have the minimum policy needed:
-``read,write,api,test`` limited to hotspot + address-list commands.
+``read,write,api,test,reboot,ftp`` limited to hotspot + address-list commands.
 """
 from __future__ import annotations
 
@@ -47,6 +47,28 @@ class RouterError(RuntimeError):
 
 class RouterUnreachable(RouterError):
     """Could not connect or the connection timed out."""
+
+
+def plain_error(exc: Exception) -> str:
+    """Translate a RouterOS trap into a sentence with a next action.
+
+    RouterOS answers a policy miss with either ``not enough permissions`` or
+    ``cannot open file: permission denied``; neither tells an operator what to
+    change.
+    """
+    text = str(exc or "").strip()
+    low = text.lower()
+    if "cannot open file" in low or "permission denied" in low:
+        return (
+            "the API user cannot write files on the router. "
+            "Paste the install script again to grant it file access."
+        )
+    if "not enough permissions" in low:
+        return (
+            "the API user is not allowed to run this command. "
+            "Paste the install script again to grant it the policy."
+        )
+    return text
 
 
 @dataclass
@@ -871,7 +893,7 @@ def repair_hotspot(router) -> RouterResult:
         refetch_portal_login(router)
         steps.append("login.html refetched")
     except (RouterError, ValueError, OSError) as exc:
-        steps.append(f"login.html not refetched ({str(exc)[:60]})")
+        steps.append(f"login.html not refetched: {plain_error(exc)}")
 
     return RouterResult(ok=True, message="; ".join(steps))
 

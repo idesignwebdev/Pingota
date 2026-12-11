@@ -107,13 +107,35 @@ class RouterManagementTests(TestCase):
         self.assertIn("user/group/set", act.result_message)
         self.assertNotIn("permissions (9)", act.result_message)
 
-    def test_api_policy_allows_reboot_and_updates(self):
+    def test_api_policy_allows_reboot_updates_and_file_writes(self):
         from apps.network.onboarding import API_POLICY
 
         policies = API_POLICY.split(",")
         self.assertIn("reboot", policies)
+        self.assertIn("ftp", policies)
         self.assertIn("write", policies)
         self.assertNotIn("!reboot", policies)
+        self.assertNotIn("!ftp", policies)
+
+    def test_file_permission_trap_names_the_cause_and_the_fix(self):
+        with patch("apps.network.mikrotik.repair_hotspot") as mock_repair:
+            mock_repair.side_effect = mikrotik.RouterError(
+                "failure: cannot open file: permission denied"
+            )
+            act = dispatch_router_action(
+                self.isp, self.router_a, self.owner, "repair_hotspot", background=False
+            )
+        self.assertEqual(act.status, "failed")
+        self.assertIn("write files", act.result_message)
+        self.assertIn("user/group/set", act.result_message)
+        self.assertNotIn("cannot open file", act.result_message)
+
+    def test_repair_step_explains_a_file_permission_trap(self):
+        self.assertEqual(
+            mikrotik.plain_error(mikrotik.RouterError("cannot open file: permission denied")),
+            "the API user cannot write files on the router. "
+            "Paste the install script again to grant it file access.",
+        )
 
     def test_reboot_connection_drop_counts_as_success(self):
         class FakeConnection:

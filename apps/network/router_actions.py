@@ -83,14 +83,24 @@ def _run_action_once(action_obj: RouterAction) -> mikrotik.RouterResult:
 def plain_action_error(exc: Exception) -> str:
     """Turn a router trap into a sentence that names the cause and the fix."""
     text = str(exc or "").strip()
-    if "not enough permissions" in text.lower():
-        return (
-            "RouterOS refused the command: the router's API user is not allowed to "
-            "run it. On the router run "
-            f'/user/group/set [find name="pingota"] policy="{API_POLICY}" '
-            "and then run this action again."
+    low = text.lower()
+    if "cannot open file" in low or "permission denied" in low:
+        lead = (
+            "RouterOS could not save the file: the router's API user is not "
+            "allowed to write files."
         )
-    return text
+    elif "not enough permissions" in low:
+        lead = (
+            "RouterOS refused the command: the router's API user is not allowed "
+            "to run it."
+        )
+    else:
+        return text
+    return (
+        f"{lead} On the router run "
+        f'/user/group/set [find name="pingota"] policy="{API_POLICY}" '
+        "and then run this action again."
+    )
 
 
 def execute_router_action(action_id) -> RouterAction:
