@@ -430,6 +430,9 @@ class SecurityHeaderTests(TestCase):
         # Cloudflare's injected analytics beacon must not be blocked.
         self.assertIn("https://static.cloudflareinsights.com", response["Content-Security-Policy"])
         self.assertIn("connect-src 'self' https://cloudflareinsights.com", response["Content-Security-Policy"])
+        # Leaflet's marker icons come from unpkg and map tiles from OpenStreetMap.
+        self.assertIn("img-src 'self' data: https://unpkg.com https://*.tile.openstreetmap.org", response["Content-Security-Policy"])
+        self.assertIn("style-src 'self' https://fonts.googleapis.com https://unpkg.com", response["Content-Security-Policy"])
 
     @override_settings(
         SECURE_HSTS_SECONDS=31536000,

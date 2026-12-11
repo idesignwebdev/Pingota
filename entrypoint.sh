@@ -3,7 +3,12 @@
 # Every step is idempotent so restarts and redeploys are safe.
 set -eu
 
-echo "==> Applying migrations"
+# Django's admin/auth/contenttypes migrations declare a bigint AutoField while
+# MongoDB needs ObjectIdAutoField (see config/apps.py), so migrate reports a
+# pending auto-field change for those three apps on every run. MongoDB has no
+# column types and the models already use ObjectId, so nothing is missing; do
+# not run makemigrations for them.
+echo "==> Applying migrations (admin/auth/contenttypes auto-field note is expected)"
 python manage.py migrate --noinput
 
 echo "==> Collecting static files"

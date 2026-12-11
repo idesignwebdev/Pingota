@@ -80,14 +80,15 @@ class SecurityHeadersMiddleware:
         response = self.get_response(request)
         if "Content-Security-Policy" not in response:
             style = " ".join(settings.CSP_STYLE_SRC) + " 'unsafe-inline'"
+            img = " ".join(settings.CSP_IMG_SRC)
             font = " ".join(settings.CSP_FONT_SRC)
             script = " ".join(settings.CSP_SCRIPT_SRC) + " 'unsafe-inline'"
             connect = " ".join(settings.CSP_CONNECT_SRC)
             response["Content-Security-Policy"] = (
                 "default-src 'self'; "
-                f"style-src {style} https://unpkg.com; "
+                f"style-src {style}; "
                 f"font-src {font}; "
-                "img-src 'self' data: https://*.tile.openstreetmap.org; "
+                f"img-src {img}; "
                 f"script-src {script}; "
                 f"connect-src {connect}; "
                 "object-src 'none'; "
