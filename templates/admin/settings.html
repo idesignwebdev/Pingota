@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Settings</h1>
-    <p class="muted">Keys are stored encrypted. Saved secrets are shown masked and are never sent back to the browser.</p>
+    <p class="muted">Saved secrets are shown masked.</p>
   </div>
 </div>
 
@@ -16,6 +16,7 @@
     <a href="#mpesa">M-Pesa</a>
     <a href="#network">Network details</a>
     <a href="#announcements">Announcements</a>
+    <a href="#backup">Your data</a>
   </nav>
 
   <div class="settings-sections stack-24">
@@ -227,6 +228,18 @@
           Stop non-critical announcement emails to this network
         </label>
         <div><button class="btn btn--secondary btn--sm" type="submit">Save email setting</button></div>
+      </form>
+    </section>
+
+    <section id="backup" class="card stack-16" style="scroll-margin-top:96px">
+      <h2 style="font-size:1.3rem; margin:0">Your data</h2>
+      <p class="small" style="margin:0">
+        Routers, customers, passes, payments, vouchers, support chats and the audit log.
+        Router passwords and payment gateway keys are not included.
+      </p>
+      <form method="post" action="{% url 'panel:isp_backup' %}">
+        {% csrf_token %}
+        <button class="btn btn--secondary btn--sm" type="submit">Download backup</button>
       </form>
     </section>
   </div>

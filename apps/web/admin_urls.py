@@ -27,6 +27,7 @@ urlpatterns = [
     path("admin/packages/<uuid:package_id>/", admin_views.package_form, name="package_edit"),
     path("admin/revenue/", admin_views.revenue, name="revenue"),
     path("admin/settings/", admin_views.settings_view, name="settings"),
+    path("admin/settings/backup/", admin_views.isp_backup_download, name="isp_backup"),
     # SMS add-on actions (owner); the section lives on the Notifications page
     path("admin/sms/enable/", sms_views.sms_enable, name="sms_enable"),
     path("admin/sms/disable/", sms_views.sms_disable, name="sms_disable"),
@@ -97,12 +98,6 @@ urlpatterns = [
         "admin/routers/<uuid:router_id>/actions/<uuid:action_id>/state/",
         admin_views.router_action_state,
         name="router_action_state",
-    ),
-    path("admin/routers/<uuid:router_id>/config-push/", admin_views.router_config_push, name="router_config_push"),
-    path(
-        "admin/routers/<uuid:router_id>/config-rollback/<uuid:backup_id>/",
-        admin_views.router_config_rollback,
-        name="router_config_rollback",
     ),
     path("admin/routers/<uuid:router_id>/location/", admin_views.router_location, name="router_location"),
     # Vouchers

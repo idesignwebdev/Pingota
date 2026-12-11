@@ -20,7 +20,7 @@ from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Q, Sum
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -625,7 +625,7 @@ def package_form(request, package_id=None):
                 request.user,
                 f"{'Updated' if package else 'Created'} package '{instance.name}' ({isp.currency} {instance.price}, {instance.duration_minutes}m)",
             )
-            messages.success(request, "Saved" if package else "Package created")
+            messages.success(request, "Package updated." if package else "Package created.")
             return redirect("panel:packages")
 
     # Split the stored minutes back into the form's number + unit pair.
@@ -725,7 +725,7 @@ def settings_view(request):
             isp.alert_email = (request.POST.get("alert_email") or "").strip().lower()[:254]
             isp.save(update_fields=["name", "support_phone", "currency", "alert_email"])
             log_staff_action(isp, request.user, "Updated brand settings")
-            messages.success(request, "Saved")
+            messages.success(request, "Shop details saved.")
         elif section == "paystack":
             from apps.tenants.models import PaystackConfig
 
@@ -940,6 +940,7 @@ def router_action(request, router_id):
         "suspend",
         "unsuspend",
         "refetch_login",
+        "repair_hotspot",
         "firmware_update",
     }
     if action_name not in allowed:
@@ -996,88 +997,6 @@ def router_action_state(request, router_id, action_id):
         },
         headers={"Cache-Control": "no-store"},
     )
-
-
-@router_manager_required
-@require_POST
-def router_config_push(request, router_id):
-    from apps.network.router_actions import dispatch_router_action, write_audit_log
-    from core.security import enforce_request_limit
-
-    blocked = enforce_request_limit(request, "router_config_push", limit=15, window=60, json=False)
-    if blocked:
-        return blocked
-
-    isp = current_isp(request)
-    router = get_object_or_404(visible_routers(request), pk=router_id)
-    template_key = (request.POST.get("template_key") or "").strip()
-    params = {
-        "idle_timeout": (request.POST.get("idle_timeout") or "").strip(),
-        "keepalive_timeout": (request.POST.get("keepalive_timeout") or "").strip(),
-        "shared_users": (request.POST.get("shared_users") or "").strip(),
-        "servers": (request.POST.get("servers") or "").strip(),
-        "dst_host": (request.POST.get("dst_host") or "").strip(),
-    }
-    try:
-        clean_params = mikrotik._validate_template_params(template_key, params)
-    except ValueError as exc:
-        messages.error(request, str(exc))
-        return redirect("panel:router_detail", router_id=router.id)
-
-    action_obj = dispatch_router_action(
-        isp,
-        router,
-        request.user,
-        "config_push",
-        {"template_key": template_key, "params": clean_params},
-    )
-    write_audit_log(
-        isp,
-        request.user,
-        "router.config_push",
-        router=router,
-        target=template_key,
-        detail=str(clean_params),
-        request=request,
-    )
-    log_staff_action(isp, request.user, f"config push {template_key} on {router.name}", router=router)
-    messages.info(request, f"Config template '{template_key}' queued (backup will be exported first).")
-    return redirect(f"{reverse('panel:router_detail', args=[router.id])}?action={action_obj.id}")
-
-
-@router_manager_required
-@require_POST
-def router_config_rollback(request, router_id, backup_id):
-    from apps.network.router_actions import dispatch_router_action, write_audit_log
-    from apps.tenants.models import RouterConfigBackup
-    from core.security import enforce_request_limit
-
-    blocked = enforce_request_limit(request, "router_config_rollback", limit=15, window=60, json=False)
-    if blocked:
-        return blocked
-
-    isp = current_isp(request)
-    router = get_object_or_404(visible_routers(request), pk=router_id)
-    backup = get_object_or_404(RouterConfigBackup, pk=backup_id, router=router, isp=isp)
-    action_obj = dispatch_router_action(
-        isp,
-        router,
-        request.user,
-        "config_rollback",
-        {"backup_id": str(backup.id)},
-    )
-    write_audit_log(
-        isp,
-        request.user,
-        "router.config_rollback",
-        router=router,
-        target=backup.template_key,
-        detail=f"backup={backup.id}",
-        request=request,
-    )
-    log_staff_action(isp, request.user, f"rollback {backup.template_key} on {router.name}", router=router)
-    messages.info(request, f"Rollback for '{backup.template_key}' queued.")
-    return redirect(f"{reverse('panel:router_detail', args=[router.id])}?action={action_obj.id}")
 
 
 @router_manager_required
@@ -1176,3 +1095,43 @@ def network_map(request):
             "mapped_count": len(markers),
         },
     )
+
+
+@owner_required
+@require_POST
+def isp_backup_download(request):
+    """Download everything this ISP owns as one JSON file."""
+    from django.core.serializers.json import DjangoJSONEncoder
+
+    from apps.tenants.backup import backup_filename, build_isp_backup
+    from core.security import enforce_request_limit
+
+    blocked = enforce_request_limit(request, "isp_backup", limit=3, window=300, json=False)
+    if blocked:
+        return blocked
+
+    isp = current_isp(request)
+    payload = build_isp_backup(isp)
+    filename = backup_filename(isp)
+
+    try:
+        from apps.network.router_actions import write_audit_log
+
+        write_audit_log(
+            isp,
+            request.user,
+            "isp.backup_download",
+            target=isp.slug,
+            detail=f"counts={payload['meta']['counts']}",
+            request=request,
+        )
+    except Exception:  # noqa: BLE001 - a failed audit row must not lose the export
+        log.exception("could not record the backup audit entry for %s", isp.slug)
+
+    body = json.dumps(payload, cls=DjangoJSONEncoder, indent=2, ensure_ascii=False)
+    response = HttpResponse(body, content_type="application/json; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Content-Length"] = str(len(body.encode("utf-8")))
+    response["Cache-Control"] = "no-store"
+    log.info("isp %s downloaded a data backup (%s bytes)", isp.slug, len(body))
+    return response

@@ -14,7 +14,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.network import mikrotik, onboarding
 from apps.network.tunguard import TunGuardError
 from apps.network.models import SessionEvent
-from apps.tenants.models import AuditLog, Router, RouterAction, RouterConfigBackup
+from apps.tenants.models import AuditLog, Router, RouterAction
 from apps.web.admin_views import current_isp, router_manager_required, visible_routers
 from core.security import rate_limit
 
@@ -86,8 +86,6 @@ def router_detail(request, router_id):
             "tunnel_host": settings.ROUTER_TUNNEL_HOST,
             "tunnel_port": settings.ROUTER_TUNNEL_PORT,
             "events": SessionEvent.objects.filter(router=router)[:10],
-            "safe_templates": mikrotik.SAFE_CONFIG_TEMPLATES,
-            "backups": RouterConfigBackup.objects.filter(router=router)[:10],
             "recent_actions": RouterAction.objects.filter(router=router)[:10],
             "audit_logs": AuditLog.objects.filter(router=router)[:10],
         },

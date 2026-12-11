@@ -8,7 +8,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from apps.network import mikrotik
-from apps.tenants.models import AuditLog, RouterAction, RouterConfigBackup
+from apps.tenants.models import AuditLog, RouterAction
 from core.security import get_client_ip
 
 log = logging.getLogger(__name__)
@@ -52,6 +52,8 @@ def _run_action_once(action_obj: RouterAction) -> mikrotik.RouterResult:
         return mikrotik.reboot_router(router)
     if act == "refetch_login":
         return mikrotik.refetch_portal_login(router)
+    if act == "repair_hotspot":
+        return mikrotik.repair_hotspot(router)
     if act == "firmware_update":
         return mikrotik.update_routeros(router)
     if act == "suspend":
@@ -74,25 +76,6 @@ def _run_action_once(action_obj: RouterAction) -> mikrotik.RouterResult:
         router.maintenance_notice = ""
         router.save(update_fields=["is_suspended", "maintenance_notice"])
         return mikrotik.RouterResult(ok=True, message="Router unsuspended; portal logins restored.")
-    if act == "config_push":
-        template_key = payload.get("template_key", "")
-        params = payload.get("params") or {}
-        snapshot = mikrotik.export_config_snapshot(router, template_key)
-        RouterConfigBackup.objects.create(
-            isp=action_obj.isp,
-            router=router,
-            actor=action_obj.actor,
-            template_key=template_key,
-            snapshot_json=snapshot,
-        )
-        return mikrotik.apply_safe_config_template(router, template_key, params)
-    if act == "config_rollback":
-        backup_id = payload.get("backup_id")
-        backup = RouterConfigBackup.objects.get(pk=backup_id, router=router, isp=action_obj.isp)
-        res = mikrotik.restore_config_snapshot(router, backup.template_key, backup.snapshot_json)
-        backup.restored_at = timezone.now()
-        backup.save(update_fields=["restored_at"])
-        return res
     raise ValueError(f"Unknown router action: {act}")
 
 
@@ -124,7 +107,7 @@ def execute_router_action(action_id) -> RouterAction:
                 exc,
             )
             continue
-        except (mikrotik.RouterError, ValueError, RouterConfigBackup.DoesNotExist) as exc:
+        except (mikrotik.RouterError, ValueError) as exc:
             last_exc = exc
             break
         except Exception as exc:  # noqa: BLE001

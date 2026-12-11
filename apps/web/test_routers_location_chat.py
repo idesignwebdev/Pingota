@@ -19,7 +19,7 @@ from apps.network import mikrotik
 from apps.network.models import AccessGrant, Conversation, Customer, Message, Package, QuickReply, Voucher
 from apps.network.router_actions import dispatch_router_action
 from apps.network.support import build_customer_context, mark_agent_online, sign_chat_token
-from apps.tenants.models import AuditLog, Isp, Router, RouterAction, RouterConfigBackup
+from apps.tenants.models import AuditLog, Isp, Router, RouterAction
 
 User = get_user_model()
 
@@ -157,38 +157,6 @@ class RouterManagementTests(TestCase):
         data = resp.json()
         self.assertFalse(data["ok"])
         self.assertIn("could not be found", data["error"])
-
-    def test_config_push_creates_backup_and_rollback_restores(self):
-        with patch("apps.network.mikrotik.export_config_snapshot", return_value={"servers": "1.1.1.1"}), \
-             patch("apps.network.mikrotik.apply_safe_config_template", return_value=mikrotik.RouterResult(ok=True, message="OK")):
-            act = dispatch_router_action(
-                self.isp,
-                self.router_a,
-                self.owner,
-                "config_push",
-                {"template_key": "dns_servers", "params": {"servers": "8.8.8.8"}},
-                background=False,
-            )
-            self.assertEqual(act.status, "success")
-            backup = RouterConfigBackup.objects.get(router=self.router_a)
-            self.assertEqual(backup.snapshot_json, {"servers": "1.1.1.1"})
-
-        with patch("apps.network.mikrotik.restore_config_snapshot", return_value=mikrotik.RouterResult(ok=True, message="Restored")):
-            rb = dispatch_router_action(
-                self.isp,
-                self.router_a,
-                self.owner,
-                "config_rollback",
-                {"backup_id": str(backup.id)},
-                background=False,
-            )
-            self.assertEqual(rb.status, "success")
-            backup.refresh_from_db()
-            self.assertIsNotNone(backup.restored_at)
-
-        # Non-whitelisted template must fail validation
-        with self.assertRaises(ValueError):
-            mikrotik._validate_template_params("raw_ssh_exec", {"cmd": "/system reboot"})
 
     def test_suspended_router_blocks_portal_with_notice(self):
         self.router_a.is_suspended = True
@@ -434,6 +402,29 @@ class SupportChatTests(TestCase):
             fw = dispatch_router_action(isp, router, owner, "firmware_update", background=False)
             self.assertEqual(fw.status, "success")
             self.assertIn("7.15", fw.result_message)
+
+        # 2b. repair_hotspot re-applies profile/server/walled garden over the API
+        with patch("apps.network.mikrotik.RouterConnection") as mock_conn, \
+             patch("apps.network.mikrotik.refetch_portal_login",
+                   return_value=mikrotik.RouterResult(ok=True, message="Refetched hotspot/login.html")):
+            api = mock_conn.return_value.__enter__.return_value
+            api.command.side_effect = lambda cmd, **kw: {
+                "/ip/hotspot/profile/print": [],
+                "/ip/hotspot/print": [],
+                "/ip/hotspot/walled-garden/print": [],
+                "/ip/hotspot/profile/add": [],
+                "/ip/hotspot/add": [],
+                "/ip/hotspot/walled-garden/add": [],
+            }[cmd]
+            repair = dispatch_router_action(isp, router, owner, "repair_hotspot", background=False)
+            self.assertEqual(repair.status, "success", repair.result_message)
+            self.assertIn("profile created", repair.result_message)
+            self.assertIn("server added", repair.result_message)
+            self.assertIn("login.html refetched", repair.result_message)
+            # The tunnel and API user must never be removed by a repair.
+            touched = [c.args[0] for c in api.command.call_args_list]
+            self.assertNotIn("/interface/wireguard/remove", touched)
+            self.assertNotIn("/user/remove", touched)
 
         # 3. Zettatel SMS delivery
         with patch.dict("os.environ", {"ZETTATEL_USERID": "u1", "ZETTATEL_API_KEY": "k1", "ZETTATEL_SENDER_ID": "PINGOTA"}), \

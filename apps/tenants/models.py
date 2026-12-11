@@ -472,9 +472,8 @@ class RouterAction(UUIDModel):
         ("suspend", "Suspend router"),
         ("unsuspend", "Unsuspend router"),
         ("refetch_login", "Refetch portal login.html"),
+        ("repair_hotspot", "Re-apply hotspot config"),
         ("firmware_update", "Update RouterOS firmware"),
-        ("config_push", "Push config template"),
-        ("config_rollback", "Rollback config"),
     ]
 
     isp = models.ForeignKey(Isp, on_delete=models.CASCADE, related_name="router_actions")
@@ -628,27 +627,3 @@ class EmailProviderConfig(UUIDModel):
         if not self.healthy:
             return "Unhealthy"
         return "On"
-
-
-class RouterConfigBackup(UUIDModel):
-    """Timestamped config snapshot exported before a whitelisted remote config push."""
-
-    isp = models.ForeignKey(Isp, on_delete=models.CASCADE, related_name="router_backups")
-    router = models.ForeignKey(Router, on_delete=models.CASCADE, related_name="config_backups")
-    actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="router_backups",
-    )
-    template_key = models.CharField(max_length=60)
-    snapshot_json = models.JSONField(default=dict)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
-    restored_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-
-    def __str__(self):
-        return f"{self.router.name} · {self.template_key} @ {self.created_at:%Y-%m-%d %H:%M}"
