@@ -6,6 +6,7 @@ import time
 from django.conf import settings
 from django.db.models import F
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_POST
 
@@ -78,6 +79,7 @@ def chat_init(request, isp):
         {
             "ok": True,
             "token": token,
+            "csrf_token": get_token(request),
             "agent_online": is_agent_online(isp.id),
             "conversation_id": str(conv.id) if conv else "",
             "status": conv.status if conv else "",

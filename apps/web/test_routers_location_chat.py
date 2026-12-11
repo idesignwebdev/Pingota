@@ -4,12 +4,13 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
+import re
 import uuid
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -342,6 +343,38 @@ class SupportChatTests(TestCase):
         self.assertEqual(ctx["package_name"], "Daily 24h")
         self.assertEqual(ctx["session_state"], "active")
         self.assertEqual(ctx["last_payment"]["mpesa_code"], "QK12XYZ789")
+
+    def test_chat_send_accepts_the_csrf_token_rendered_in_the_page(self):
+        """CSRF_COOKIE_HTTPONLY hides the cookie, so the widget posts the token
+        the page rendered. An empty header is rejected with 403."""
+        mark_agent_online(self.isp.id)
+        client = Client(enforce_csrf_checks=True)
+        page = client.get(
+            f"/portal/{self.isp.slug}/packages/?mac=AA:BB:CC:11:22:33&ip=192.168.88.10&router={self.router.id}"
+        )
+        self.assertEqual(page.status_code, 200)
+        match = re.search(r'data-csrf-token="([^"]+)"', page.content.decode())
+        self.assertIsNotNone(match, "portal page must render a csrf token for the chat widget")
+        csrf = match.group(1)
+
+        token = sign_chat_token(
+            self.isp.id, mac="AA:BB:CC:11:22:33", ip="192.168.88.10", router_id=str(self.router.id)
+        )
+        sent = client.post(
+            f"/portal/{self.isp.slug}/chat/send/",
+            {"token": token, "body": "Wi-Fi keeps dropping", "csrfmiddlewaretoken": csrf},
+            headers={"X-CSRFToken": csrf},
+        )
+        self.assertEqual(sent.status_code, 200)
+        self.assertTrue(sent.json()["ok"])
+
+    def test_chat_init_hands_the_client_a_usable_csrf_token(self):
+        init_resp = self.client.get(
+            f"/portal/{self.isp.slug}/chat/init/?mac=AA:BB:CC:11:22:33&ip=192.168.88.10"
+        )
+        self.assertEqual(init_resp.status_code, 200)
+        csrf = init_resp.json().get("csrf_token", "")
+        self.assertEqual(len(csrf), 64)
 
     def test_chat_before_login_and_offline_sms_fallback(self):
         # Init works before login
