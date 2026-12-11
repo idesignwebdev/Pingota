@@ -730,6 +730,18 @@ class AssistantViewTests(AssistantBase):
         self.assertIn("Why is my router offline?", ticket.transcript)
         self.assertIn("Check power.", ticket.transcript)
         self.assertEqual(ticket.category, "other")
+        # Attached means visible: the tenant ticket page and the platform
+        # ticket page both render the transcript, not just the placeholder
+        # first message.
+        resp = self.client.get(reverse("panel:help_ticket", args=[ticket.id]))
+        self.assertContains(resp, "Quick Help conversation")
+        self.assertContains(resp, "Why is my router offline?")
+        self.assertContains(resp, "Check power.")
+        self.client.force_login(self.platform)
+        resp = self.client.get(reverse("platform:support_ticket", args=[ticket.id]))
+        self.assertContains(resp, "Quick Help conversation")
+        self.assertContains(resp, "Why is my router offline?")
+        self.assertContains(resp, "Check power.")
 
     @patch("apps.helpdesk.services.send_raw")
     def test_service_ticket_transcript_redacts_phone(self, _mail):

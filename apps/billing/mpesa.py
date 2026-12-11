@@ -201,9 +201,13 @@ def stk_push_platform(payment, phone: str) -> dict:
 
 
 def stk_push_topup(topup, phone: str) -> dict:
-    """SMS wallet top-up, settled to the platform till."""
+    """SMS add-on wallet top-up, settled to the platform till.
+
+    The SMS reference/description and the wallet callback URL separate this
+    prompt from a hosting-plan payment and from a guest pass.
+    """
     if not platform_configured():
-        raise MpesaError("M-Pesa is not configured for wallet top-ups yet.")
+        raise MpesaError("M-Pesa is not configured")
     return _stk_push(
         PlatformMpesaConfig(),
         topup,
@@ -212,7 +216,7 @@ def stk_push_topup(topup, phone: str) -> dict:
             f"{settings.PUBLIC_BASE_URL}/payments/wallet/mpesa/callback/"
             f"{topup.reference}/{topup.callback_token}/"
         ),
-        description=f"Pingota SMS credits {topup.reference}",
+        description=f"Pingota SMS add-on {topup.reference}",
     )
 
 

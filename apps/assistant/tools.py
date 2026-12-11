@@ -414,8 +414,9 @@ def _sms_history(isp, args: dict, user=None) -> dict:
     result["last_topup"] = (
         {
             "status": topup.status,
+            "provider": topup.provider,
             "amount": str(topup.amount),
-            "currency": isp.currency,
+            "currency": topup.currency or isp.currency,
             "created_at": _at(topup.created_at),
             "paid_at": _at(topup.paid_at),
         }

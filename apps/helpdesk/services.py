@@ -133,7 +133,9 @@ def create_ticket(*, isp, requester, subject: str, category: str, message: str, 
         category=category,
         context=build_ticket_context(isp),
         contact_phone=(contact_phone or "").strip()[:24],
-        transcript=transcript[:8000],
+        # Matches the cap transcript() redacts to, so a long conversation
+        # keeps its most recent messages instead of losing the tail here.
+        transcript=transcript[:12000],
     )
     TicketMessage.objects.create(
         ticket=ticket,

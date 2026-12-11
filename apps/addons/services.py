@@ -576,7 +576,10 @@ def send_test_sms(tenant, *, actor=None) -> SMSResult:
     )
 
 
-def create_topup(tenant, amount, phone: str) -> SMSTopup:
+def create_topup(tenant, amount, phone: str = "", provider: str = "mpesa") -> SMSTopup:
+    provider = (provider or "mpesa").strip().lower()
+    if provider not in {"mpesa", "paystack"}:
+        raise SMSError("Choose M-Pesa or Paystack.")
     try:
         value = Decimal(str(amount)).quantize(Decimal("0.01"))
     except (InvalidOperation, TypeError, ValueError) as exc:
@@ -586,37 +589,54 @@ def create_topup(tenant, amount, phone: str) -> SMSTopup:
     if value > Decimal("50000"):
         raise SMSError("The maximum top-up is KES 50,000.")
     if value != value.to_integral_value():
-        raise SMSError("M-Pesa top-ups must be a whole-shilling amount.")
-    clean_phone = normalise_phone(phone)
+        raise SMSError("Top-up amounts must be whole shillings.")
+    # Only the Daraja prompt needs a phone; Paystack collects its own details.
+    clean_phone = normalise_phone(phone) if phone and str(phone).strip() else ""
+    if provider == "mpesa" and not clean_phone:
+        raise SMSError("Enter a Kenyan phone number such as 0712 345 678 or 254712345678.")
     topup = SMSTopup.objects.create(
         isp=tenant,
         reference=f"SMS-{uuid.uuid4().hex[:16].upper()}",
+        provider=provider,
         amount=value,
+        currency=getattr(settings, "PAYMENT_DEFAULT_CURRENCY", "KES") or "KES",
         phone=clean_phone,
     )
     return topup
 
 
-def settle_topup(topup: SMSTopup, *, receipt: str, raw: dict | None = None) -> SMSTopup:
+def settle_topup(
+    topup: SMSTopup,
+    *,
+    receipt: str = "",
+    provider_reference: str = "",
+    raw: dict | None = None,
+) -> SMSTopup:
     """Idempotent: the pending -> paid update happens once, then credits once."""
     from django.utils import timezone as tz
 
-    updated = SMSTopup.objects.filter(pk=topup.pk, status="pending").update(
-        status="paid",
-        paid_at=tz.now(),
-        mpesa_receipt=(receipt or None),
-        raw_response=raw or {},
-    )
+    updates = {
+        "status": "paid",
+        "paid_at": tz.now(),
+        "raw_response": raw or {},
+    }
+    if topup.provider == "mpesa":
+        updates["mpesa_receipt"] = receipt or None
+    updates["provider_reference"] = (
+        provider_reference or (receipt if topup.provider == "paystack" else "") or topup.provider_reference
+    )[:120]
+    updated = SMSTopup.objects.filter(pk=topup.pk, status="pending").update(**updates)
     topup.refresh_from_db()
     if not updated:
         return topup
+    provider_label = topup.get_provider_display()
     try:
         credit_wallet(
             topup.isp,
             topup.amount,
             reference=f"topup:{topup.reference}",
             kind="topup",
-            reason=f"M-Pesa top-up {receipt or topup.reference}",
+            reason=f"SMS add-on top-up via {provider_label} {receipt or provider_reference or topup.reference}",
         )
     except IntegrityError:
         # A duplicate receipt reached us in a race; the unique wallet reference

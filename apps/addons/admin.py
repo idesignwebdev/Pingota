@@ -72,7 +72,7 @@ class SMSLogAdmin(admin.ModelAdmin):
 
 @admin.register(SMSTopup)
 class SMSTopupAdmin(admin.ModelAdmin):
-    list_display = ("isp", "reference", "amount", "status", "mpesa_receipt", "created_at")
-    list_filter = ("status",)
-    search_fields = ("isp__name", "reference", "mpesa_receipt", "phone")
+    list_display = ("isp", "reference", "provider", "amount", "status", "mpesa_receipt", "created_at")
+    list_filter = ("status", "provider")
+    search_fields = ("isp__name", "reference", "provider_reference", "mpesa_receipt", "phone")
     readonly_fields = ("reference", "callback_token", "raw_response", "created_at", "paid_at")

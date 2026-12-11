@@ -85,6 +85,13 @@
             <h4 style="margin:12px 0 6px">Recent errors</h4>
             {% for error in context.recent_errors %}<p class="small muted" style="margin-bottom:6px">{{ error.event }} · {{ error.detail }}</p>{% endfor %}
           {% endif %}
+          {% if selected.transcript %}
+            <h4 style="margin:12px 0 6px">Quick Help conversation</h4>
+            <details>
+              <summary class="small">Show conversation</summary>
+              <p class="small" style="white-space:pre-wrap; margin-top:8px">{{ selected.transcript|linebreaksbr }}</p>
+            </details>
+          {% endif %}
           {% if selected.share_phone %}
           <form method="post" action="{% url 'platform:support_phone_access' selected.id %}" style="margin-top:12px" data-confirm="Hide customer phone numbers for this ticket again?">
             {% csrf_token %}<button class="btn btn--quiet btn--sm btn--block" type="submit">Hide phone numbers again</button>

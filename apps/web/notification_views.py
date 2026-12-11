@@ -75,7 +75,7 @@ def notifications_home(request):
         "test_block_reason": test_block_reason,
     }
     # The SMS add-on section lives on this page now (its old page is gone).
-    context.update(sms_context(isp))
+    context.update(sms_context(isp, request))
     return render(request, "admin/notifications.html", context)
 
 

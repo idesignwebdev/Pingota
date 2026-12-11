@@ -58,6 +58,13 @@
               <p class="small muted" style="margin-bottom:6px">{{ error.detail }}</p>
             {% endfor %}
           {% endif %}
+          {% if ticket.transcript %}
+            <h3 class="tchat-context__sub">Quick Help conversation</h3>
+            <details>
+              <summary class="small">Show conversation</summary>
+              <p class="small" style="white-space:pre-wrap; margin-top:8px">{{ ticket.transcript|linebreaksbr }}</p>
+            </details>
+          {% endif %}
 
           <hr class="tchat-sep">
           <h3 class="tchat-context__sub" style="margin-top:0">Phone access</h3>

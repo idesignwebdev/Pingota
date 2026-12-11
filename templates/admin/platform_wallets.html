@@ -1,7 +1,7 @@
 {% extends "admin/platform_base.html" %}
 {% block title %}Wallets - Pingota platform{% endblock %}
 {% block platform %}
-<div class="page-head"><div><h1>Wallets and top-ups</h1><p class="muted">SMS balances, every transaction, and M-Pesa top-ups.</p></div></div>
+<div class="page-head"><div><h1>Wallets and top-ups</h1><p class="muted">SMS balances, every transaction, and SMS add-on top-ups.</p></div></div>
 
 <form method="get" class="platform-filters">
   <div><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="ISP, reference, or reason"></div>
@@ -57,26 +57,27 @@
 </section>
 
 <section class="card" style="margin-top:24px">
-  <h2 style="font-size:1.3rem; margin:0 0 12px">M-Pesa top-ups</h2>
+  <h2 style="font-size:1.3rem; margin:0 0 12px">SMS add-on top-ups</h2>
   <form method="get" class="platform-filters">
     <div><label for="topup_status">Top-up status</label><select id="topup_status" name="topup_status"><option value="">Any</option>{% for value, label in topup_statuses %}<option value="{{ value }}" {% if topup_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
     <button class="btn btn--secondary btn--sm" type="submit">Filter top-ups</button>
   </form>
   <div class="data-card card" style="padding:0">
     <table>
-      <thead><tr><th>ISP</th><th>Reference</th><th class="num">Amount</th><th>Status</th><th>M-Pesa receipt</th><th>When</th></tr></thead>
+      <thead><tr><th>ISP</th><th>Reference</th><th>Provider</th><th class="num">Amount</th><th>Status</th><th>Receipt</th><th>When</th></tr></thead>
       <tbody>
         {% for topup in topups %}
           <tr>
             <td>{{ topup.isp.name }}</td>
             <td class="mono small">{{ topup.reference }}</td>
+            <td class="small">{{ topup.get_provider_display }}</td>
             <td class="num">{{ topup.amount|floatformat:2 }}</td>
             <td class="small">{{ topup.get_status_display }}</td>
-            <td class="mono small">{{ topup.mpesa_receipt|default:"—" }}</td>
+            <td class="mono small">{{ topup.mpesa_receipt|default:topup.provider_reference|default:"—" }}</td>
             <td class="small">{{ topup.created_at|date:"d M H:i" }}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="6" class="small muted">No top-ups match.</td></tr>
+          <tr><td colspan="7" class="small muted">No top-ups match.</td></tr>
         {% endfor %}
       </tbody>
     </table>

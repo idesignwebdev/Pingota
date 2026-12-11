@@ -42,7 +42,7 @@ Vouchers are single-use codes generated in labelled batches, printed on sheets (
 
 ## SMS add-on
 
-SMS is an optional paid add-on. In platform-credit mode, the ISP tops up a prepaid wallet by M-Pesa and each message part is deducted from it; failed sends are refunded. In own-provider mode, the ISP saves its own provider account (Africa's Talking, TextSMS, Mobitech, Zettatel, or a webhook) and Pingota does not charge per message. Provider keys are encrypted at rest. SMS is used for voucher delivery, pass expiry help, portal-chat replies when no agent is online, and ticket notices.
+SMS is an optional paid add-on. In platform-credit mode, the ISP tops up a prepaid wallet by Paystack or M-Pesa on the platform account and each message part is deducted from it; failed sends are refunded. In own-provider mode, the ISP saves its own provider account (Africa's Talking, TextSMS, Mobitech, Zettatel, or a webhook) and Pingota does not charge per message. Provider keys are encrypted at rest. SMS is used for voucher delivery, pass expiry help, portal-chat replies when no agent is online, and ticket notices.
 
 ## Notifications and own email
 

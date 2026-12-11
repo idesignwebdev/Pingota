@@ -670,6 +670,7 @@ def payments_page(request):
             "addon_revenue_topups": SMSTopup.objects.filter(status="paid").aggregate(t=Sum("amount"))["t"] or Decimal("0"),
             "addon_revenue_debits": WalletTransaction.objects.filter(type="debit").aggregate(t=Sum("amount"))["t"] or Decimal("0"),
             "platform_payments": Payment.objects.filter(settlement_rail="platform").select_related("isp", "package").order_by("-created_at")[:15],
+            "sms_topups": SMSTopup.objects.select_related("isp").order_by("-created_at")[:15],
             "issues": issues,
             "plans": SubscriptionPlan.objects.order_by("code"),
         },

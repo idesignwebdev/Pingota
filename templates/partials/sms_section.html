@@ -46,19 +46,66 @@
 
   <aside class="card">
     <h3 style="margin-bottom:8px">Wallet</h3>
-    <p class="small">Top up with M-Pesa. Credits are used only for messages sent in platform mode.</p>
-    <form method="post" action="{% url 'panel:sms_topup' %}" class="stack-8" data-busy="Starting M-Pesa">
+    <p class="small">Credits are used only for messages sent in platform mode.</p>
+    {% if paystack_enabled or mpesa_enabled %}
+    <form method="post" action="{% url 'panel:sms_topup' %}" class="stack-8" data-busy="Starting payment" id="sms-topup-form">
       {% csrf_token %}
       <div>
         <label for="topup_amount">Amount (KES)</label>
         <input id="topup_amount" name="amount" type="number" min="10" max="50000" step="1" value="500" required>
       </div>
-      <div>
-        <label for="topup_phone">M-Pesa phone</label>
-        <input id="topup_phone" name="phone" type="tel" value="{{ isp.support_phone }}" placeholder="0712 345 678" required>
+      {% if paystack_enabled and mpesa_enabled %}
+      <fieldset style="border:0; padding:0; margin:0">
+        <legend class="small" style="font-weight:600; margin-bottom:6px">Pay with</legend>
+        <div class="seg">
+          <label><input type="radio" name="provider" value="paystack" checked> Paystack</label>
+          <label><input type="radio" name="provider" value="mpesa"> M-Pesa</label>
+        </div>
+      </fieldset>
+      {% elif paystack_enabled %}
+      <input type="hidden" name="provider" value="paystack">
+      {% else %}
+      <input type="hidden" name="provider" value="mpesa">
+      {% endif %}
+      {% if paystack_enabled %}
+      <div data-topup-field="paystack">
+        <label for="topup_email">Email</label>
+        <input id="topup_email" name="email" type="email" autocomplete="email" value="{{ topup_email }}"{% if not mpesa_enabled %} required{% endif %}>
       </div>
-      <button class="btn btn--secondary btn--block" type="submit">Top up with M-Pesa</button>
+      {% endif %}
+      {% if mpesa_enabled %}
+      <div data-topup-field="mpesa">
+        <label for="topup_phone">M-Pesa phone</label>
+        <input id="topup_phone" name="phone" type="tel" value="{{ isp.support_phone }}" placeholder="0712 345 678"{% if not paystack_enabled %} required{% endif %}>
+      </div>
+      {% endif %}
+      <button class="btn btn--secondary btn--block" type="submit">Top up wallet</button>
     </form>
+    <script>
+      (function () {
+        var form = document.getElementById('sms-topup-form');
+        if (!form) return;
+        var sync = function () {
+          var checked = form.querySelector('input[name="provider"]:checked');
+          var selected = checked ? checked.value : '';
+          form.querySelectorAll('[data-topup-field]').forEach(function (wrap) {
+            var on = !selected || wrap.getAttribute('data-topup-field') === selected;
+            wrap.hidden = !on;
+            wrap.querySelectorAll('input').forEach(function (input) {
+              input.disabled = !on;
+              if (on) { input.setAttribute('required', ''); } else { input.removeAttribute('required'); }
+            });
+          });
+        };
+        form.querySelectorAll('input[name="provider"]').forEach(function (radio) {
+          radio.addEventListener('change', sync);
+        });
+        sync();
+      })();
+    </script>
+    {% else %}
+    <p class="small">Payments are not set up yet. Top up again later.</p>
+    {% endif %}
     {% if topups %}
       <hr style="border:0; border-top:1px solid var(--line); margin:16px 0">
       <h4 style="margin:0 0 8px">Recent top-ups</h4>
@@ -66,7 +113,7 @@
         {% for topup in topups %}
           <div class="row-between small">
             <span class="mono">{{ topup.reference }}</span>
-            <span>KES {{ topup.amount|floatformat:0 }} · {{ topup.get_status_display }}</span>
+            <span>KES {{ topup.amount|floatformat:0 }} · {{ topup.get_provider_display }} · {{ topup.get_status_display }}</span>
           </div>
         {% endfor %}
       </div>

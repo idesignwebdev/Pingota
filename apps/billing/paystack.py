@@ -149,6 +149,21 @@ def initialize_platform(payment, *, email: str, callback_url: str, metadata: dic
     )
 
 
+def initialize_topup(topup, *, email: str, callback_url: str) -> dict:
+    """SMS add-on wallet top-up: platform account, labelled as an add-on sale.
+
+    The metadata and the ``SMS-`` reference are what separate this charge
+    from a hosting-plan payment and from a guest pass collected for an ISP.
+    """
+    return _initialize(
+        topup,
+        secret=settings.PAYSTACK_SECRET_KEY,
+        email=email,
+        callback_url=callback_url,
+        metadata={"purpose": "sms_addon", "kind": "sms_topup", "addon": "sms"},
+    )
+
+
 def _verify(reference: str, secret: str) -> dict:
     try:
         resp = httpx.get(
@@ -266,3 +281,8 @@ def matches_payment(payment, verified: dict) -> bool:
 
     reference = str(verified.get("reference") or "")
     return not reference or reference == payment.reference
+
+
+def matches_topup(topup, verified: dict) -> bool:
+    """Same amount/currency/reference check as a payment, for an SMS top-up."""
+    return matches_payment(topup, verified)

@@ -68,6 +68,14 @@
     </div>
   </section>
   <section class="card">
+    <h2 style="font-size:1.3rem; margin:0 0 12px">SMS add-on top-ups</h2>
+    <div class="stack-8 small">
+      {% for topup in sms_topups %}
+        <div class="row-between"><span>{{ topup.reference }} · {{ topup.isp.name }}<br><span class="muted">{{ topup.get_provider_display }} · {{ topup.get_status_display }}</span></span><span>KES {{ topup.amount|floatformat:2 }}</span></div>
+      {% empty %}<p class="muted">No SMS top-ups recorded.</p>{% endfor %}
+    </div>
+  </section>
+  <section class="card">
     <h2 style="font-size:1.3rem; margin:0 0 12px">Hosting plans</h2>
     <div class="stack-8 small">
       {% for plan in plans %}<div class="row-between"><span>{{ plan.name }}<br><span class="muted">{{ plan.interval }} · {{ plan.max_routers }} router{{ plan.max_routers|pluralize }}{% if plan.max_active_users %} · {{ plan.max_active_users }} active users{% endif %}</span></span><strong>KES {{ plan.monthly_price|floatformat:2 }}</strong></div>

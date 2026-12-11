@@ -187,8 +187,16 @@ class SMSLog(UUIDModel):
 
 
 class SMSTopup(UUIDModel):
-    """M-Pesa wallet top-up intent. Reference is the idempotency anchor."""
+    """SMS add-on wallet top-up intent, settled to the platform account.
 
+    Separate from guest-pass ``Payment`` rows (money received on behalf of an
+    ISP) and ``PlanPayment`` rows (hosting subscriptions): the ``SMS-``
+    reference, ``provider`` and platform-only credentials are what tell an
+    SMS top-up apart in Paystack/Daraja and in the platform console.
+    Reference is the idempotency anchor.
+    """
+
+    PROVIDERS = [("mpesa", "M-Pesa"), ("paystack", "Paystack")]
     STATUS = [
         ("pending", "Pending"),
         ("paid", "Paid"),
@@ -198,10 +206,14 @@ class SMSTopup(UUIDModel):
 
     isp = models.ForeignKey("tenants.Isp", on_delete=models.CASCADE, related_name="sms_topups")
     reference = models.CharField(max_length=80, unique=True)
+    provider = models.CharField(max_length=12, choices=PROVIDERS, default="mpesa", db_index=True)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=8, default="KES")
     phone = models.CharField(max_length=24, blank=True)
     status = models.CharField(max_length=10, choices=STATUS, default="pending", db_index=True)
+    checkout_url = models.URLField(blank=True)
     checkout_request_id = models.CharField(max_length=120, blank=True, db_index=True)
+    provider_reference = models.CharField(max_length=120, blank=True, db_index=True)
     mpesa_receipt = models.CharField(max_length=120, null=True, blank=True, unique=True)
     callback_token = models.CharField(max_length=64, blank=True)
     raw_response = models.JSONField(default=dict, blank=True)

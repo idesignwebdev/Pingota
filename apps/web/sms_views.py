@@ -26,7 +26,7 @@ from apps.addons.services import (
     get_or_create_wallet,
     send_test_sms,
 )
-from apps.billing import mpesa
+from apps.billing import mpesa, paystack
 from apps.web.admin_views import current_isp, log_staff_action, owner_required
 
 log = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ def _row(isp):
     return addon, row
 
 
-def sms_context(isp) -> dict:
+def sms_context(isp, request=None) -> dict:
     """Context for the SMS section on the Notifications page.
 
     Keys are SMS-prefixed where they would collide with the email-provider
@@ -66,6 +66,15 @@ def sms_context(isp) -> dict:
         "key_saved": bool(provider.api_key),
         "topups": SMSTopup.objects.filter(isp=isp)[:10],
         "min_topup": 10,
+        # Top-ups use the platform payment set-up (same rails as plan
+        # payments), never this ISP's own Paystack/M-Pesa details.
+        "paystack_enabled": paystack.platform_configured(),
+        "mpesa_enabled": mpesa.platform_configured(),
+        "topup_email": (
+            (getattr(request.user, "email", "") or "")
+            if request is not None
+            else ""
+        ),
         "notification_budget": budget,
         "sms_test_block_reason": sms_test_block_reason,
         "price": addon.price if addon else Decimal("0.00"),
@@ -186,23 +195,108 @@ def sms_test(request):
 @require_POST
 def sms_topup(request):
     isp = current_isp(request)
+    # SMS credits are sold by Pingota, so top-ups settle to the platform
+    # account on whichever rail the platform has set up (Paystack or Daraja),
+    # labelled SMS add-on. Never this ISP's own payment details.
+    provider = (request.POST.get("provider") or "").strip().lower()
+    if provider not in {"mpesa", "paystack"}:
+        if mpesa.platform_configured():
+            provider = "mpesa"
+        elif paystack.platform_configured():
+            provider = "paystack"
+        else:
+            messages.error(request, "Payments are not set up yet. Top up again later.")
+            return redirect(_back())
+    if not mpesa.platform_configured() and not paystack.platform_configured():
+        messages.error(request, "Payments are not set up yet. Top up again later.")
+        return redirect(_back())
+    if provider == "mpesa" and not mpesa.platform_configured():
+        messages.error(request, "M-Pesa payments are not set up yet. Top up with Paystack instead.")
+        return redirect(_back())
+    if provider == "paystack" and not paystack.platform_configured():
+        messages.error(request, "Paystack payments are not set up yet. Top up with M-Pesa instead.")
+        return redirect(_back())
+
+    email = ""
+    if provider == "paystack":
+        from django.core.exceptions import ValidationError
+        from django.core.validators import validate_email
+
+        email = (
+            (request.POST.get("email") or "").strip()
+            or getattr(request.user, "email", "")
+            or (request.user.get_username() if "@" in request.user.get_username() else "")
+        )
+        try:
+            validate_email(email)
+        except ValidationError:
+            messages.error(request, "Enter the email address for the payment receipt.")
+            return redirect(_back())
+
     try:
-        topup = create_topup(isp, request.POST.get("amount"), request.POST.get("phone"))
+        topup = create_topup(
+            isp,
+            request.POST.get("amount"),
+            request.POST.get("phone") if provider == "mpesa" else "",
+            provider=provider,
+        )
     except Exception as exc:  # noqa: BLE001
         messages.error(request, str(exc) or "Enter a valid top-up amount and phone number.")
         return redirect(_back())
+
+    if provider == "paystack":
+        from django.conf import settings
+
+        try:
+            data = paystack.initialize_topup(
+                topup,
+                email=email,
+                callback_url=f"{settings.PUBLIC_BASE_URL}/payments/wallet/callback/",
+            )
+        except paystack.PaystackError as exc:
+            log.warning("sms top-up paystack initialize failed for %s: %s", topup.reference, exc)
+            topup.status = "failed"
+            topup.failure_reason = str(exc)[:200]
+            topup.save(update_fields=["status", "failure_reason"])
+            messages.error(
+                request,
+                "Card payment could not start. Top up again in a few minutes, or use M-Pesa.",
+            )
+            return redirect(_back())
+        topup.checkout_url = data.get("authorization_url", "")
+        topup.provider_reference = str(data.get("reference") or topup.reference)[:120]
+        topup.raw_response = data or {}
+        topup.save(update_fields=["checkout_url", "provider_reference", "raw_response"])
+        log_staff_action(
+            isp,
+            request.user,
+            f"Started SMS add-on top-up {topup.reference} for KES {topup.amount} via Paystack",
+        )
+        if not topup.checkout_url:
+            messages.error(request, "Card payment could not start. Top up again in a few minutes.")
+            return redirect(_back())
+        return redirect(topup.checkout_url)
+
     try:
         response = mpesa.stk_push_topup(topup, topup.phone)
     except mpesa.MpesaError as exc:
+        log.warning("sms top-up mpesa stk push failed for %s: %s", topup.reference, exc)
         topup.status = "failed"
         topup.failure_reason = str(exc)[:200]
         topup.save(update_fields=["status", "failure_reason"])
-        messages.error(request, str(exc))
+        messages.error(
+            request,
+            "The M-Pesa prompt could not be sent. Check the phone number and top up again.",
+        )
         return redirect(_back())
     topup.checkout_request_id = str(response.get("CheckoutRequestID") or "")[:120]
     topup.raw_response = response or {}
     topup.save(update_fields=["checkout_request_id", "raw_response"])
-    log_staff_action(isp, request.user, f"Started SMS wallet top-up {topup.reference} for KES {topup.amount}")
+    log_staff_action(
+        isp,
+        request.user,
+        f"Started SMS add-on top-up {topup.reference} for KES {topup.amount} via M-Pesa",
+    )
     messages.success(request, "Check your phone and enter your M-Pesa PIN. The wallet updates when Safaricom confirms.")
     return redirect(_back())
 
@@ -216,6 +310,7 @@ def sms_topup_status(request, reference):
         {
             "ok": True,
             "status": topup.status,
+            "provider": topup.provider,
             "amount": str(topup.amount),
             "balance": str(get_or_create_wallet(isp).balance),
         },

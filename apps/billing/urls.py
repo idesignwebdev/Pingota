@@ -14,6 +14,9 @@ urlpatterns = [
         views.wallet_mpesa_callback,
         name="wallet_mpesa_callback",
     ),
+    # SMS add-on top-ups settle to the platform account, like plan payments.
+    path("wallet/webhook/paystack/", views.wallet_paystack_webhook, name="wallet_paystack_webhook"),
+    path("wallet/callback/", views.wallet_paystack_return, name="wallet_paystack_return"),
     path("callback/", views.checkout_return, name="checkout_return"),
     # Hosting-plan payments use the platform account, not a tenant's keys.
     path("plan/webhook/paystack/", views.plan_paystack_webhook, name="plan_paystack_webhook"),

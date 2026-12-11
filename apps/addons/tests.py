@@ -423,6 +423,130 @@ class TopupTests(SMSBase):
         self.wallet.refresh_from_db()
         self.assertEqual(self.wallet.balance, Decimal("200.00"))
 
+    @override_settings(
+        PAYSTACK_SECRET_KEY="sk_test_platform",
+        MPESA_PLATFORM_SHORTCODE="",
+        MPESA_PLATFORM_CONSUMER_KEY="",
+        MPESA_PLATFORM_CONSUMER_SECRET="",
+        MPESA_PLATFORM_PASSKEY="",
+    )
+    @patch("apps.web.sms_views.paystack.initialize_topup")
+    def test_paystack_topup_starts_a_labelled_platform_checkout(self, initialize):
+        def fake_initialize(topup, *, email, callback_url):
+            return {"authorization_url": "https://checkout.paystack.com/sms", "reference": topup.reference}
+
+        initialize.side_effect = fake_initialize
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("panel:sms_topup"),
+            {"provider": "paystack", "amount": "500", "email": "ops@example.com"},
+        )
+        self.assertRedirects(response, "https://checkout.paystack.com/sms", fetch_redirect_response=False)
+        topup = SMSTopup.objects.get()
+        self.assertEqual(topup.provider, "paystack")
+        self.assertEqual(topup.status, "pending")
+        self.assertEqual(topup.checkout_url, "https://checkout.paystack.com/sms")
+        self.assertTrue(topup.reference.startswith("SMS-"))
+        _args, kwargs = initialize.call_args
+        self.assertEqual(kwargs["email"], "ops@example.com")
+        self.assertTrue(kwargs["callback_url"].endswith("/payments/wallet/callback/"))
+
+    @override_settings(
+        PAYSTACK_SECRET_KEY="",
+        MPESA_PLATFORM_SHORTCODE="600000",
+        MPESA_PLATFORM_CONSUMER_KEY="ck",
+        MPESA_PLATFORM_CONSUMER_SECRET="cs",
+        MPESA_PLATFORM_PASSKEY="pk",
+    )
+    @patch("apps.web.sms_views.mpesa.stk_push_topup")
+    def test_mpesa_topup_still_uses_the_platform_till(self, stk_push):
+        stk_push.return_value = {"CheckoutRequestID": "ws_CO_sms"}
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("panel:sms_topup"),
+            {"provider": "mpesa", "amount": "500", "phone": "0712 345 678"},
+        )
+        self.assertEqual(response.status_code, 302)
+        topup = SMSTopup.objects.get()
+        self.assertEqual(topup.provider, "mpesa")
+        self.assertEqual(topup.checkout_request_id, "ws_CO_sms")
+        self.assertEqual(topup.phone, "254712345678")
+
+    @override_settings(
+        PAYSTACK_SECRET_KEY="",
+        MPESA_PLATFORM_SHORTCODE="",
+        MPESA_PLATFORM_CONSUMER_KEY="",
+        MPESA_PLATFORM_CONSUMER_SECRET="",
+        MPESA_PLATFORM_PASSKEY="",
+    )
+    def test_topup_with_no_platform_rail_set_up_creates_no_row(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("panel:sms_topup"),
+            {"provider": "mpesa", "amount": "500", "phone": "0712 345 678"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(SMSTopup.objects.count(), 0)
+
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_platform", PAYSTACK_WEBHOOK_SECRET="whsec_platform")
+    @patch("apps.billing.views.paystack.verify_platform")
+    def test_paystack_webhook_credits_the_wallet_once(self, verify):
+        import hashlib
+        import hmac
+        import json as _json
+        import time as _time
+
+        topup = SMSTopup.objects.create(
+            isp=self.isp, reference="SMS-PS-CB", provider="paystack", amount=Decimal("500.00")
+        )
+        verify.return_value = {
+            "id": 4242,
+            "reference": topup.reference,
+            "status": "success",
+            "amount": 50000,
+            "currency": "KES",
+        }
+        payload = {
+            "event": "charge.success",
+            "data": {
+                "id": 4242,
+                "reference": topup.reference,
+                "metadata": {"purpose": "sms_addon", "kind": "sms_topup", "isp": self.isp.slug},
+            },
+        }
+        raw = _json.dumps(payload).encode()
+        timestamp = int(_time.time())
+        digest = hmac.new(
+            b"whsec_platform", str(timestamp).encode() + b"." + raw, hashlib.sha512
+        ).hexdigest()
+        headers = {"paystack-signature": f"t={timestamp},v1=whk_platform:{digest}"}
+        # The one platform webhook URL may point at either path; both settle.
+        for url in (
+            reverse("payments:wallet_paystack_webhook"),
+            reverse("payments:plan_paystack_webhook"),
+        ):
+            resp = self.client.post(url, data=raw, content_type="application/json", headers=headers)
+            self.assertEqual(resp.status_code, 200)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("600.00"))
+        topup.refresh_from_db()
+        self.assertEqual(topup.status, "paid")
+        self.assertEqual(topup.provider_reference, "4242")
+
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_platform")
+    def test_paystack_topup_initialize_is_labelled_sms_addon(self):
+        from apps.billing import paystack as paystack_module
+
+        topup = SMSTopup(
+            isp=self.isp, reference="SMS-LABEL", provider="paystack", amount=Decimal("500.00")
+        )
+        with patch("apps.billing.paystack._initialize", return_value={}) as init:
+            paystack_module.initialize_topup(topup, email="ops@example.com", callback_url="https://x/callback/")
+        kwargs = init.call_args.kwargs
+        self.assertEqual(kwargs["secret"], "sk_test_platform")
+        self.assertEqual(kwargs["metadata"]["purpose"], "sms_addon")
+        self.assertEqual(kwargs["metadata"]["kind"], "sms_topup")
+
 
 class SMSPageIsolationTests(SMSBase):
     def test_owner_page_only_shows_own_wallet(self):
@@ -455,6 +579,46 @@ class SMSPageIsolationTests(SMSBase):
         self.assertContains(resp, "Sent messages")
         # The old standalone SMS page is gone.
         self.assertEqual(self.client.get("/admin/sms/").status_code, 404)
+
+    @override_settings(
+        PAYSTACK_SECRET_KEY="sk_test_platform",
+        MPESA_PLATFORM_SHORTCODE="",
+        MPESA_PLATFORM_CONSUMER_KEY="",
+        MPESA_PLATFORM_CONSUMER_SECRET="",
+        MPESA_PLATFORM_PASSKEY="",
+    )
+    def test_wallet_offers_paystack_when_only_paystack_is_set_up(self):
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:notifications_home"))
+        self.assertContains(resp, 'id="sms-topup-form"')
+        self.assertContains(resp, 'id="topup_email"')
+        self.assertNotContains(resp, 'id="topup_phone"')
+
+    @override_settings(
+        PAYSTACK_SECRET_KEY="",
+        MPESA_PLATFORM_SHORTCODE="600000",
+        MPESA_PLATFORM_CONSUMER_KEY="ck",
+        MPESA_PLATFORM_CONSUMER_SECRET="cs",
+        MPESA_PLATFORM_PASSKEY="pk",
+    )
+    def test_wallet_offers_mpesa_when_only_daraja_is_set_up(self):
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:notifications_home"))
+        self.assertContains(resp, 'id="topup_phone"')
+        self.assertNotContains(resp, 'id="topup_email"')
+
+    @override_settings(
+        PAYSTACK_SECRET_KEY="",
+        MPESA_PLATFORM_SHORTCODE="",
+        MPESA_PLATFORM_CONSUMER_KEY="",
+        MPESA_PLATFORM_CONSUMER_SECRET="",
+        MPESA_PLATFORM_PASSKEY="",
+    )
+    def test_wallet_shows_no_topup_form_when_no_rail_is_set_up(self):
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:notifications_home"))
+        self.assertContains(resp, "Payments are not set up yet")
+        self.assertNotContains(resp, 'id="sms-topup-form"')
 
     def test_enable_and_disable_write_audit(self):
         self.client.force_login(self.owner)

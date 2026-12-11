@@ -184,7 +184,8 @@ Tips:
 ### SMS add-on and quick help (optional)
 
 The SMS add-on needs no server-wide provider key: each ISP either tops up the platform wallet
-(paid per message part) or saves its own provider credentials in **Settings → SMS**
+(paid per message part, on the platform Paystack/Daraja settings above, labelled as an SMS
+add-on payment) or saves its own provider credentials in **Settings → SMS**
 (Africa's Talking, TextSMS, Mobitech, Zettatel, or a custom webhook; Mobitech needs only
 an API key and sender ID, TextSMS also needs the Partner ID as the username).
 Platform pricing and wallet credits are managed at `/platform/sms/`. Limits come from
