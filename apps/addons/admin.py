@@ -3,6 +3,7 @@ from django.contrib import admin
 
 from .models import (
     Addon,
+    PlatformSMSConfig,
     SMSLog,
     SMSProviderConfig,
     SMSTopup,
@@ -56,6 +57,17 @@ class SMSProviderConfigAdmin(admin.ModelAdmin):
     list_display = ("isp", "provider", "username", "sender_id", "enabled", "key_state")
     exclude = ("api_key",)
     readonly_fields = ("key_state", "last_tested_at", "last_test_ok", "last_test_error")
+
+    @admin.display(description="API key")
+    def key_state(self, obj):
+        return MASKED if obj.api_key else "not set"
+
+
+@admin.register(PlatformSMSConfig)
+class PlatformSMSConfigAdmin(admin.ModelAdmin):
+    list_display = ("provider", "enabled", "sender_id", "key_state", "last_test_ok", "updated_at")
+    exclude = ("api_key",)
+    readonly_fields = ("key_state", "last_tested_at", "last_test_ok", "last_test_error", "updated_at")
 
     @admin.display(description="API key")
     def key_state(self, obj):

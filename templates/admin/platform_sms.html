@@ -41,6 +41,68 @@
 </div>
 
 <section class="card" style="margin-top:24px">
+  <h2 style="font-size:1.3rem; margin:0 0 8px">Platform provider</h2>
+  {% if platform_role in "owner finance" %}
+  <form method="post" action="{% url 'platform:sms_platform_provider' %}" class="stack-16" data-confirm="Save this platform SMS provider?">
+    {% csrf_token %}
+    <div class="grid-2" style="gap:16px">
+      <div>
+        <label for="platform-provider">Provider</label>
+        <select id="platform-provider" name="provider">
+          {% for value, label in platform_providers %}<option value="{{ value }}" {% if platform_sms and platform_sms.provider == value or not platform_sms and value == "mobitech" %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="platform-sender">Sender ID</label>
+        <input id="platform-sender" name="sender_id" type="text" maxlength="32" value="{{ platform_sms.sender_id|default:'' }}" placeholder="PINGOTA">
+      </div>
+    </div>
+    <div class="grid-2" style="gap:16px">
+      <div>
+        <label for="platform-username">Username / User ID</label>
+        <input id="platform-username" name="username" type="text" value="{{ platform_sms.username|default:'' }}" autocomplete="off">
+      </div>
+      <div>
+        <label for="platform-key">API key {% if platform_sms_key_saved %}<span class="badge badge--ok">Saved</span>{% endif %}</label>
+        <input id="platform-key" name="api_key" type="password" autocomplete="new-password"
+               placeholder="{% if platform_sms_key_saved %}Saved, leave blank to keep{% else %}Paste the API key{% endif %}">
+      </div>
+    </div>
+    <div>
+      <label for="platform-webhook">Webhook URL (custom webhook only)</label>
+      <input id="platform-webhook" name="webhook_url" type="url" value="{{ platform_sms.webhook_url|default:'' }}" placeholder="https://sms.example.com/send">
+    </div>
+    <label class="check">
+      <input type="checkbox" name="enabled" {% if platform_sms and platform_sms.enabled %}checked{% endif %}>
+      Use for platform-mode sends
+    </label>
+    <div>
+      <label for="platform-provider-reason">Reason</label>
+      <input id="platform-provider-reason" name="reason" type="text" minlength="5" maxlength="200" required placeholder="Why is the provider changing?">
+    </div>
+    <div class="row" style="gap:8px; flex-wrap:wrap">
+      <button class="btn btn--secondary" type="submit">Save provider</button>
+      {% if platform_balance %}<span class="small muted">Balance: {{ platform_balance }}</span>{% endif %}
+      {% if platform_sms and platform_sms.last_tested_at %}<span class="small muted">Last test {% if platform_sms.last_test_ok %}passed{% else %}failed{% if platform_sms.last_test_error %} · {{ platform_sms.last_test_error }}{% endif %}{% endif %}</span>{% endif %}
+    </div>
+  </form>
+  <form method="post" action="{% url 'platform:sms_platform_provider_test' %}" class="row" style="gap:8px; margin-top:12px; align-items:end; flex-wrap:wrap" data-busy="Sending test SMS">
+    {% csrf_token %}
+    <div>
+      <label for="platform-test-phone">Test phone</label>
+      <input id="platform-test-phone" name="phone" type="tel" placeholder="0712 345 678" required>
+    </div>
+    <button class="btn btn--quiet btn--sm" type="submit">Send test SMS</button>
+  </form>
+  {% else %}
+  <p class="small">
+    {% if platform_sms %}{{ platform_sms.get_provider_display }} · {% if platform_sms.enabled %}In use{% else %}Off{% endif %} · {% if platform_sms_key_saved %}API key saved{% else %}No API key{% endif %}
+    {% else %}Environment gateway{% endif %}
+  </p>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-top:24px">
   <h2 style="font-size:1.3rem; margin:0 0 12px">Tenants</h2>
   <div class="data-card card" style="padding:0">
     <table>

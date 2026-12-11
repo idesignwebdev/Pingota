@@ -26,6 +26,12 @@ urlpatterns = [
     path("addons/<uuid:addon_id>/price/", platform_console_views.addon_price, name="addon_price"),
     path("sms/", platform_views.sms_overview, name="sms"),
     path("sms/price/", platform_views.sms_price, name="sms_price"),
+    path("sms/platform-provider/", platform_views.sms_platform_provider_save, name="sms_platform_provider"),
+    path(
+        "sms/platform-provider/test/",
+        platform_views.sms_platform_provider_test,
+        name="sms_platform_provider_test",
+    ),
     path("sms/<uuid:isp_id>/action/", platform_views.sms_tenant_action, name="sms_tenant_action"),
     path("sms/<uuid:isp_id>/wallet/", platform_views.sms_wallet_adjust, name="sms_wallet_adjust"),
     path("sms/logs/", platform_console_views.sms_logs, name="sms_logs"),

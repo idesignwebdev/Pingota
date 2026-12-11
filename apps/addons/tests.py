@@ -14,6 +14,7 @@ from django.utils import timezone
 from apps.accounts.models import EmailConfirmed, Membership
 from apps.addons.models import (
     Addon,
+    PlatformSMSConfig,
     SMSLog,
     SMSProviderConfig,
     SMSTopup,
@@ -428,6 +429,26 @@ class OwnProviderAdapterTests(SMSBase):
         self.client.force_login(self.owner)
         resp = self.client.get(reverse("panel:notifications_home"))
         self.assertContains(resp, "Sender not approved")
+
+    def test_platform_mobitech_config_drives_platform_mode_sends(self):
+        from apps.addons.providers import MobitechProvider, provider_for
+
+        config = PlatformSMSConfig.objects.create(
+            provider="mobitech", sender_id="PINGOTA", enabled=True
+        )
+        config.set_api_key("platform-key")
+        config.save()
+        provider = provider_for(self.isp, self.tenant_addon)
+        self.assertIsInstance(provider, MobitechProvider)
+        result = self._send(
+            provider,
+            [{"status_code": "1000", "status_desc": "Success", "message_id": 777}],
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.provider, "mobitech")
+        self.assertEqual(result.message_id, "777")
+        _method, _url, kwargs = _FakeClient.calls[0]
+        self.assertEqual(kwargs["headers"]["h_api_key"], "platform-key")
 
     def test_provider_for_dispatches_each_configured_provider(self):
         from apps.addons.providers import (

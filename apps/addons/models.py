@@ -150,6 +150,38 @@ class SMSProviderConfig(UUIDModel):
         return f"{self.isp.name} · {self.get_provider_display()}"
 
 
+class PlatformSMSConfig(UUIDModel):
+    """The platform's own SMS provider, set by the platform admin.
+
+    When enabled, platform-credit sends (and platform notices) go through
+    this provider instead of the environment gateway. One row is read; the
+    key is encrypted at rest and only ever rendered as a mask.
+    """
+
+    provider = models.CharField(
+        max_length=24, choices=SMSProviderConfig.PROVIDERS, default="mobitech"
+    )
+    username = models.CharField(max_length=120, blank=True)
+    api_key = models.CharField(max_length=512, blank=True)  # encrypted
+    sender_id = models.CharField(max_length=32, blank=True)
+    webhook_url = models.URLField(blank=True)
+    enabled = models.BooleanField(default=False)
+    last_tested_at = models.DateTimeField(null=True, blank=True)
+    last_test_ok = models.BooleanField(default=False)
+    last_test_error = models.CharField(max_length=300, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def set_api_key(self, raw: str) -> None:
+        self.api_key = encrypt(raw) if raw else ""
+
+    def get_api_key(self) -> str:
+        return decrypt(self.api_key)
+
+    def __str__(self):
+        state = "on" if self.enabled else "off"
+        return f"Platform SMS · {self.get_provider_display()} ({state})"
+
+
 class SMSLog(UUIDModel):
     """Every attempted outbound SMS, including the queued payload for retry."""
 

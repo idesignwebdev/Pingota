@@ -18,6 +18,25 @@ def send_sms(phone: str, message: str, *, isp=None) -> tuple[bool, str]:
     if not text:
         return False, "Message is empty."
 
+    # A provider set by the platform admin in the platform portal wins over
+    # the environment gateway, for notices as well as wallet sends.
+    try:
+        from apps.addons.providers import platform_provider
+
+        configured = platform_provider()
+    except Exception as exc:  # noqa: BLE001 - the gateway must never raise
+        log.warning("Platform SMS provider lookup failed: %s", exc)
+        configured = None
+    if configured is not None:
+        try:
+            result = configured.send(clean_phone, text)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Platform SMS provider error: %s", exc)
+            return False, "SMS could not be sent. Try again."
+        if result.ok:
+            return True, result.message or "SMS sent."
+        return False, (result.error or result.message or "SMS could not be sent.")[:300]
+
     at_username = os.environ.get("AT_USERNAME", "").strip()
     at_api_key = os.environ.get("AT_API_KEY", "").strip()
     at_sender = os.environ.get("AT_SENDER_ID", "").strip()
@@ -46,6 +65,18 @@ def send_sms(phone: str, message: str, *, isp=None) -> tuple[bool, str]:
             with httpx.Client(timeout=8.0) as client:
                 resp = client.post("https://portal.zettatel.com/SMSApi/send", data=payload)
             if resp.status_code < 400:
+                try:
+                    body = resp.json() if resp.content else {}
+                except ValueError:
+                    body = None
+                if not isinstance(body, dict):
+                    return False, "Zettatel sent an unreadable response."
+                if body.get("invalidMobile"):
+                    return False, "Zettatel rejected the phone number as invalid."
+                status = str(body.get("status") or "").lower()
+                code = str(body.get("statusCode") or "")
+                if (status and status not in {"success", "ok"}) or (code and code != "200"):
+                    return False, str(body.get("reason") or "Zettatel rejected the message.")[:300]
                 return True, f"SMS sent via Zettatel to {clean_phone}"
             log.warning("Zettatel SMS failed: HTTP %s %s", resp.status_code, resp.text[:200])
             return False, f"Zettatel returned HTTP {resp.status_code}"
@@ -65,6 +96,14 @@ def send_sms(phone: str, message: str, *, isp=None) -> tuple[bool, str]:
                     headers={"apiKey": at_api_key, "Accept": "application/json"},
                 )
             if resp.status_code < 400:
+                try:
+                    body = resp.json() if resp.content else {}
+                except ValueError:
+                    body = None
+                recipients = ((body or {}).get("SMSMessageData") or {}).get("Recipients") or [] if isinstance(body, dict) else []
+                first_status = str((recipients[0] if recipients else {}).get("status") or "").lower()
+                if first_status and first_status not in {"success", "sent", "queued"}:
+                    return False, "Africa's Talking rejected the message."
                 return True, f"SMS sent to {clean_phone}"
             log.warning("Africa's Talking SMS failed: HTTP %s %s", resp.status_code, resp.text[:200])
             return False, f"SMS gateway returned HTTP {resp.status_code}"

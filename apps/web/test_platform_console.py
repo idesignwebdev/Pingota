@@ -297,3 +297,77 @@ class PlatformSupportTests(TestCase):
             reverse("platform:support_view_as", args=[self.ticket.id]), {"reason": "x"}
         )
         self.assertFalse(SupportSession.objects.exists())
+
+
+class PlatformSMSProviderTests(TestCase):
+    def setUp(self):
+        self.owner = make_platform_user("powner", superuser=True)
+        self.support = make_platform_user("psupport", role="support")
+
+    def test_save_mobitech_provider_is_audited_and_key_never_rendered(self):
+        from apps.addons.models import PlatformSMSConfig
+
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("platform:sms_platform_provider"),
+            {
+                "provider": "mobitech",
+                "sender_id": "PINGOTA",
+                "api_key": "platform-secret-key",
+                "enabled": "on",
+                "reason": "Switch platform sends to Mobitech",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        config = PlatformSMSConfig.objects.get()
+        self.assertEqual(config.provider, "mobitech")
+        self.assertTrue(config.enabled)
+        self.assertEqual(config.get_api_key(), "platform-secret-key")
+        self.assertNotEqual(config.api_key, "platform-secret-key")
+        audit = PlatformAuditLog.objects.get(action="sms.platform_provider")
+        self.assertNotIn("platform-secret-key", audit.detail)
+        with mock.patch("apps.addons.providers.MobitechProvider.balance", return_value="12 units"):
+            page = self.client.get(reverse("platform:sms"))
+        self.assertContains(page, "Platform provider")
+        self.assertContains(page, "12 units")
+        self.assertNotContains(page, "platform-secret-key")
+
+    def test_support_role_cannot_save_platform_provider(self):
+        from apps.addons.models import PlatformSMSConfig
+
+        self.client.force_login(self.support)
+        response = self.client.post(
+            reverse("platform:sms_platform_provider"),
+            {
+                "provider": "mobitech",
+                "api_key": "platform-secret-key",
+                "enabled": "on",
+                "reason": "Switch platform sends to Mobitech",
+            },
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(PlatformSMSConfig.objects.exists())
+
+    def test_provider_test_send_masks_the_phone_in_the_audit(self):
+        from apps.addons.models import PlatformSMSConfig
+        from apps.addons.providers import ProviderSendResult
+
+        config = PlatformSMSConfig.objects.create(
+            provider="mobitech", sender_id="PINGOTA", enabled=True
+        )
+        config.set_api_key("platform-secret-key")
+        config.save()
+        self.client.force_login(self.owner)
+        with mock.patch(
+            "apps.addons.providers.MobitechProvider.send",
+            return_value=ProviderSendResult(ok=True, message="accepted", provider="mobitech"),
+        ):
+            response = self.client.post(
+                reverse("platform:sms_platform_provider_test"), {"phone": "0712 345 678"}
+            )
+        self.assertEqual(response.status_code, 302)
+        config.refresh_from_db()
+        self.assertTrue(config.last_test_ok)
+        audit = PlatformAuditLog.objects.get(action="sms.platform_provider_test")
+        self.assertIn("25471****678", audit.detail)
+        self.assertNotIn("254712345678", audit.detail)

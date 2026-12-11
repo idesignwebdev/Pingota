@@ -427,6 +427,17 @@ OWN_PROVIDER_CLASSES = {
 }
 
 
+def platform_provider():
+    """The platform admin's enabled provider config, or None for the env gateway."""
+    from apps.addons.models import PlatformSMSConfig
+
+    config = PlatformSMSConfig.objects.filter(enabled=True).order_by("-updated_at").first()
+    if config is None:
+        return None
+    cls = OWN_PROVIDER_CLASSES.get(config.provider)
+    return cls(config) if cls else None
+
+
 def provider_for(tenant, addon=None, wallet=None) -> SMSProvider:
     """Pick the provider from the tenant's stored mode, never from request text."""
     from apps.addons.models import SMSProviderConfig
@@ -436,4 +447,7 @@ def provider_for(tenant, addon=None, wallet=None) -> SMSProvider:
         if config and config.enabled:
             return OWN_PROVIDER_CLASSES.get(config.provider, AfricaTalkingProvider)(config)
         return AfricaTalkingProvider(None)
+    configured = platform_provider()
+    if configured is not None:
+        return configured
     return PlatformSMSProvider(tenant, wallet=wallet)

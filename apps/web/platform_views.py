@@ -27,8 +27,15 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from apps.addons.models import Addon, TenantAddon, Wallet, WalletTransaction
-from apps.addons.services import adjust_wallet, tenant_has_addon
+from apps.addons.models import (
+    Addon,
+    PlatformSMSConfig,
+    SMSProviderConfig,
+    TenantAddon,
+    Wallet,
+    WalletTransaction,
+)
+from apps.addons.services import adjust_wallet, normalise_phone, tenant_has_addon
 from apps.tenants.models import Isp, PlatformAuditLog
 from core.security import get_client_ip
 from core.times import end_of_day, start_of_day
@@ -204,6 +211,20 @@ def sms_overview(request):
     for row in rows:
         row.wallet = wallets.get(row.isp_id)
     active_count = sum(1 for row in rows if row.is_current)
+    platform_sms = PlatformSMSConfig.objects.order_by("-updated_at").first()
+    platform_balance = ""
+    if (
+        platform_sms is not None
+        and platform_sms.enabled
+        and platform_sms.api_key
+        and platform_sms.provider in {"mobitech", "africastalking"}
+    ):
+        try:
+            from apps.addons.providers import OWN_PROVIDER_CLASSES
+
+            platform_balance = OWN_PROVIDER_CLASSES[platform_sms.provider](platform_sms).balance()
+        except Exception:  # noqa: BLE001 - the page must still render
+            platform_balance = "Balance unavailable"
     return render(
         request,
         "admin/platform_sms.html",
@@ -214,6 +235,11 @@ def sms_overview(request):
             "active_count": active_count,
             "wallet_total": sum((wallet.balance for wallet in wallets.values()), Decimal("0.00")),
             "audit": PlatformAuditLog.objects.filter(action__startswith="sms.")[:20],
+            "platform_sms": platform_sms,
+            "platform_sms_key_saved": bool(platform_sms and platform_sms.api_key),
+            "platform_providers": SMSProviderConfig.PROVIDERS,
+            "platform_balance": platform_balance,
+            "platform_role": platform_role(request.user),
         },
     )
 
@@ -239,6 +265,80 @@ def sms_price(request):
         detail=f"price {old} -> {price}; active={addon.active}; reason={reason_from(request)}",
     )
     messages.success(request, f"SMS price set to KES {price} per part.")
+    return redirect("platform:sms")
+
+
+@finance_required
+@require_POST
+def sms_platform_provider_save(request):
+    if not valid_reason(request, action_label="changing the platform SMS provider"):
+        return redirect("platform:sms")
+    provider = (request.POST.get("provider") or "mobitech").strip()
+    if provider not in {value for value, _label in SMSProviderConfig.PROVIDERS}:
+        messages.error(request, "Choose a provider.")
+        return redirect("platform:sms")
+    config = PlatformSMSConfig.objects.order_by("-updated_at").first()
+    if config is None:
+        config = PlatformSMSConfig()
+    config.provider = provider
+    config.username = (request.POST.get("username") or "").strip()[:120]
+    config.sender_id = (request.POST.get("sender_id") or "").strip()[:32]
+    config.webhook_url = (request.POST.get("webhook_url") or "").strip()[:200]
+    if request.POST.get("api_key"):
+        config.set_api_key(request.POST["api_key"].strip())
+    config.enabled = request.POST.get("enabled") == "on"
+    config.save()
+    write_platform_audit(
+        request,
+        "sms.platform_provider",
+        target="platform_sms",
+        detail=(
+            f"provider={provider}; enabled={config.enabled}; "
+            f"key_saved={bool(config.api_key)}; reason={reason_from(request)}"
+        ),
+    )
+    messages.success(request, "Platform SMS provider saved.")
+    return redirect("platform:sms")
+
+
+@finance_required
+@require_POST
+def sms_platform_provider_test(request):
+    config = PlatformSMSConfig.objects.filter(enabled=True).order_by("-updated_at").first()
+    if config is None:
+        messages.error(request, "Save and enable a platform provider first.")
+        return redirect("platform:sms")
+    try:
+        phone = normalise_phone(request.POST.get("phone") or "")
+    except Exception:  # noqa: BLE001 - SMSError carries the wording
+        messages.error(request, "Enter a Kenyan phone number such as 0712 345 678.")
+        return redirect("platform:sms")
+    masked = f"{phone[:5]}****{phone[-3:]}" if len(phone) >= 8 else "that number"
+    from apps.addons.providers import OWN_PROVIDER_CLASSES
+
+    adapter = OWN_PROVIDER_CLASSES.get(config.provider)
+    if adapter is None:
+        messages.error(request, "That provider is not available right now.")
+        return redirect("platform:sms")
+    result = adapter(config).send(
+        phone,
+        "Pingota: this is a test SMS from the platform provider.",
+        sender_id=config.sender_id,
+    )
+    config.last_tested_at = timezone.now()
+    config.last_test_ok = result.ok
+    config.last_test_error = "" if result.ok else (result.error or result.message or "Test failed.")[:300]
+    config.save(update_fields=["last_tested_at", "last_test_ok", "last_test_error", "updated_at"])
+    write_platform_audit(
+        request,
+        "sms.platform_provider_test",
+        target="platform_sms",
+        detail=f"provider={config.provider}; ok={result.ok}; to={masked}",
+    )
+    if result.ok:
+        messages.success(request, f"Test SMS sent to {masked}.")
+    else:
+        messages.error(request, result.error or "The test SMS could not be sent. Check the provider details and try again.")
     return redirect("platform:sms")
 
 

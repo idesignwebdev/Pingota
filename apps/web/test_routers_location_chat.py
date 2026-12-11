@@ -550,7 +550,10 @@ class SupportChatTests(TestCase):
         # 3. Zettatel SMS delivery
         with patch.dict("os.environ", {"ZETTATEL_USERID": "u1", "ZETTATEL_API_KEY": "k1", "ZETTATEL_SENDER_ID": "PINGOTA"}), \
              patch("core.sms.httpx.Client") as mock_client:
-            mock_client.return_value.__enter__.return_value.post.return_value.status_code = 200
+            fake_resp = mock_client.return_value.__enter__.return_value.post.return_value
+            fake_resp.status_code = 200
+            fake_resp.content = b'{"status": "success", "statusCode": "200", "transactionId": "1"}'
+            fake_resp.json.return_value = {"status": "success", "statusCode": "200", "transactionId": "1"}
             ok, msg = send_sms("254712345678", "Test Zettatel", isp=isp)
             self.assertTrue(ok)
             self.assertIn("Zettatel", msg)
