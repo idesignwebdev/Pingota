@@ -928,7 +928,14 @@ class ErrorPageTests(TestCase):
 
     def test_server_error_template_is_branded(self):
         body = get_template("500.html").render()
-        self.assertIn("This page could not load", body)
+        self.assertIn("Something failed on our side", body)
+        self.assertIn("Try again in a moment.", body)
+        self.assertIn("Pingota", body)
+        self.assertNotIn("Traceback", body)
+
+    def test_bad_request_template_exists_and_is_branded(self):
+        body = get_template("400.html").render()
+        self.assertIn("This request was not accepted", body)
         self.assertIn("Pingota", body)
         self.assertNotIn("Traceback", body)
 
