@@ -303,6 +303,138 @@ class OwnProviderAdapterTests(SMSBase):
         )
         self.assertFalse(result.ok)
         self.assertIn("Invalid credentials", result.error)
+        self.assertFalse(result.retryable)
+
+    def test_textsms_system_error_is_retryable(self):
+        from apps.addons.providers import TextSMSProvider
+
+        result = self._send(
+            TextSMSProvider(self._config("textsms")),
+            {"responses": [{"respose-code": 4090, "response-description": "Internal Error"}]},
+        )
+        self.assertFalse(result.ok)
+        self.assertTrue(result.retryable)
+
+    def test_textsms_missing_sender_never_calls_the_api(self):
+        from apps.addons.providers import TextSMSProvider
+
+        config = self._config("textsms", sender_id="")
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            result = TextSMSProvider(config).send("254712345678", "Hi", sender_id="")
+        self.assertEqual(_FakeClient.calls, [])
+        self.assertFalse(result.ok)
+        self.assertFalse(result.retryable)
+        self.assertIn("Sender ID is missing", result.error)
+
+    def test_textsms_delivery_report_and_balance(self):
+        from apps.addons.providers import TextSMSProvider
+
+        provider = TextSMSProvider(self._config("textsms"))
+        _FakeClient.response = _FakeResponse(
+            {
+                "response-code": 200,
+                "message-id": "8290842",
+                "delivery-status": 32,
+                "delivery-description": "DeliveredToTerminal",
+            }
+        )
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            state, _cause = provider.delivery_report("8290842")
+        self.assertEqual(state, "delivered")
+        _method, url, kwargs = _FakeClient.calls[0]
+        self.assertIn("sms.textsms.co.ke/api/services/getdlr/", url)
+        self.assertEqual(kwargs["json"]["messageID"], "8290842")
+
+        _FakeClient.response = _FakeResponse({"response-code": 1008, "response-description": "No Delivery Report"})
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            state, _cause = provider.delivery_report("8290842")
+        self.assertEqual(state, "pending")
+
+        _FakeClient.response = _FakeResponse({"response-code": 200, "credit": "545.00", "partner-id": "partner-1"})
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            self.assertEqual(provider.balance(), "545.00")
+
+    def test_africastalking_success_status_code_and_plus_number(self):
+        from apps.addons.providers import AfricaTalkingProvider
+
+        result = self._send(
+            AfricaTalkingProvider(self._config("africastalking")),
+            {
+                "SMSMessageData": {
+                    "Message": "Sent to 1/1",
+                    "Recipients": [
+                        {"statusCode": 101, "status": "Sent", "messageId": "ATXid_1", "number": "+254712345678"}
+                    ],
+                }
+            },
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.message_id, "ATXid_1")
+        _method, url, kwargs = _FakeClient.calls[0]
+        self.assertIn("api.africastalking.com/version1/messaging", url)
+        self.assertEqual(kwargs["data"]["to"], "+254712345678")
+        self.assertEqual(kwargs["headers"]["apiKey"], "test-key")
+
+    def test_africastalking_failure_code_and_empty_recipients_fail(self):
+        from apps.addons.providers import AfricaTalkingProvider
+
+        provider = AfricaTalkingProvider(self._config("africastalking"))
+        low_balance = self._send(
+            provider,
+            {"SMSMessageData": {"Recipients": [{"statusCode": 405, "status": "InsufficientBalance"}]}},
+        )
+        self.assertFalse(low_balance.ok)
+        self.assertFalse(low_balance.retryable)
+        empty = self._send(
+            provider,
+            {"SMSMessageData": {"Message": "Sent to 0/1", "Recipients": []}},
+        )
+        self.assertFalse(empty.ok)
+
+    def test_africastalking_sandbox_username_uses_sandbox_host(self):
+        from apps.addons.providers import AfricaTalkingProvider
+
+        result = self._send(
+            AfricaTalkingProvider(self._config("africastalking", username="sandbox")),
+            {"SMSMessageData": {"Recipients": [{"statusCode": 101, "status": "Sent", "messageId": "ATXid_2"}]}},
+        )
+        self.assertTrue(result.ok)
+        _method, url, _kwargs = _FakeClient.calls[0]
+        self.assertIn("api.sandbox.africastalking.com/version1/messaging", url)
+
+    def test_zetatel_missing_sender_and_unicode_type(self):
+        from apps.addons.providers import ZetatelProvider
+
+        config = self._config("zetatel", username="myuser", sender_id="")
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            missing = ZetatelProvider(config).send("254712345678", "Hi", sender_id="")
+        self.assertEqual(_FakeClient.calls, [])
+        self.assertFalse(missing.ok)
+        self.assertFalse(missing.retryable)
+
+        # _send always texts "Hello there"; verify unicode via a direct call.
+        _FakeClient.response = _FakeResponse(
+            {"status": "success", "transactionId": "999889", "statusCode": "200"}
+        )
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            sent = ZetatelProvider(config).send("254712345678", "Jambo 😀", sender_id="ALPHA")
+        self.assertTrue(sent.ok)
+        _method, _url, kwargs = _FakeClient.calls[0]
+        self.assertEqual(kwargs["data"]["msgType"], "unicode")
+
+    def test_zetatel_balance_reads_sms_balance(self):
+        from apps.addons.providers import ZetatelProvider
+
+        _FakeClient.response = _FakeResponse(
+            {"response": {"status": "success", "code": "200", "account": {"smsBalance": "42"}}}
+        )
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            balance = ZetatelProvider(self._config("zetatel", username="myuser")).balance()
+        self.assertEqual(balance, "42")
 
     def test_mobitech_success_and_header(self):
         from apps.addons.providers import MobitechProvider
@@ -503,6 +635,26 @@ class OwnProviderAdapterTests(SMSBase):
         self.client.force_login(self.owner)
         resp = self.client.get(reverse("panel:notifications_home"))
         self.assertContains(resp, "Sender not approved")
+
+    def test_reconcile_textsms_delivery_failure(self):
+        self._config("textsms")
+        row = SMSLog.objects.create(
+            isp=self.isp,
+            to="254712345678",
+            purpose="voucher_resend",
+            body="Your voucher code is TEST1.",
+            status="sent",
+            mode="own_provider",
+            provider="textsms",
+            provider_message_id="8290842",
+            sent_at=timezone.now() - timedelta(minutes=5),
+        )
+        with patch("apps.addons.services.TextSMSProvider") as provider_cls:
+            provider_cls.return_value.delivery_report.return_value = ("failed", "AbsentSubscriber")
+            self.assertEqual(reconcile_sms_deliveries(), 1)
+        row.refresh_from_db()
+        self.assertEqual(row.delivery_status, "failed")
+        self.assertEqual(row.error, "AbsentSubscriber")
 
     def test_platform_mobitech_config_drives_platform_mode_sends(self):
         from apps.addons.providers import MobitechProvider, provider_for

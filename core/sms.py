@@ -86,12 +86,18 @@ def send_sms(phone: str, message: str, *, isp=None) -> tuple[bool, str]:
 
     if at_username and at_api_key:
         try:
-            payload = {"username": at_username, "to": clean_phone, "message": text}
+            at_number = clean_phone if clean_phone.startswith("+") else f"+{clean_phone}"
+            at_url = (
+                "https://api.sandbox.africastalking.com/version1/messaging"
+                if at_username.strip().lower() == "sandbox"
+                else "https://api.africastalking.com/version1/messaging"
+            )
+            payload = {"username": at_username, "to": at_number, "message": text}
             if at_sender:
                 payload["from"] = at_sender
             with httpx.Client(timeout=8.0) as client:
                 resp = client.post(
-                    "https://api.africastalking.com/version1/messaging",
+                    at_url,
                     data=payload,
                     headers={"apiKey": at_api_key, "Accept": "application/json"},
                 )
@@ -101,8 +107,13 @@ def send_sms(phone: str, message: str, *, isp=None) -> tuple[bool, str]:
                 except ValueError:
                     body = None
                 recipients = ((body or {}).get("SMSMessageData") or {}).get("Recipients") or [] if isinstance(body, dict) else []
-                first_status = str((recipients[0] if recipients else {}).get("status") or "").lower()
-                if first_status and first_status not in {"success", "sent", "queued"}:
+                first = recipients[0] if recipients and isinstance(recipients[0], dict) else {}
+                code = str(first.get("statusCode") or "")
+                first_status = str(first.get("status") or "").lower()
+                accepted = code in {"100", "101", "102"} or (
+                    not code and first_status in {"success", "sent", "queued", "processed"}
+                )
+                if not accepted:
                     return False, "Africa's Talking rejected the message."
                 return True, f"SMS sent to {clean_phone}"
             log.warning("Africa's Talking SMS failed: HTTP %s %s", resp.status_code, resp.text[:200])

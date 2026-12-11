@@ -25,7 +25,7 @@ from apps.addons.models import (
     Wallet,
     WalletTransaction,
 )
-from apps.addons.providers import MobitechProvider, ZetatelProvider, provider_for
+from apps.addons.providers import MobitechProvider, TextSMSProvider, ZetatelProvider, provider_for
 from core.times import start_of_day, to_display
 
 log = logging.getLogger(__name__)
@@ -510,16 +510,16 @@ def drain_sms_queue(limit: int = 20) -> int:
 def reconcile_sms_deliveries(limit: int = 20) -> int:
     """Check handset delivery for provider submissions still marked sent.
 
-    A send response only means accepted: Zettatel's MIS report and
-    Mobitech's getdlr can later say failed with a cause. Platform-mode
-    failures refund the wallet debit (once, by reference); own-provider
+    A send response only means accepted: Zettatel's MIS report, Mobitech's
+    getdlr and TextSMS's getdlr can later say failed with a cause. Platform-
+    mode failures refund the wallet debit (once, by reference); own-provider
     sends carry no Pingota debit and only record the verdict.
     """
     now = timezone.now()
     rows = list(
         SMSLog.objects.filter(
             status="sent",
-            provider__in=["zetatel", "mobitech"],
+            provider__in=["zetatel", "mobitech", "textsms"],
             provider_message_id__gt="",
             delivery_status__in=["", "pending"],
             sent_at__isnull=False,
@@ -541,6 +541,10 @@ def reconcile_sms_deliveries(limit: int = 20) -> int:
             continue
         if row.provider == "mobitech":
             state, cause = MobitechProvider(config).delivery_report(row.provider_message_id)
+        elif row.provider == "textsms":
+            if not config.username:
+                continue
+            state, cause = TextSMSProvider(config).delivery_report(row.provider_message_id)
         else:
             if not config.username:
                 continue

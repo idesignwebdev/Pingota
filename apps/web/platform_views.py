@@ -217,7 +217,7 @@ def sms_overview(request):
         platform_sms is not None
         and platform_sms.enabled
         and platform_sms.api_key
-        and platform_sms.provider == "africastalking"
+        and platform_sms.provider in {"africastalking", "textsms", "zetatel"}
     ):
         try:
             from apps.addons.providers import OWN_PROVIDER_CLASSES
