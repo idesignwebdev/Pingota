@@ -1,14 +1,12 @@
 """Write one ISP's data backup to disk; intended for cron or a manual run."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.core.serializers.json import DjangoJSONEncoder
 
-from apps.tenants.backup import backup_filename, build_isp_backup
+from apps.tenants.backup import backup_filename, build_isp_backup, dump_isp_backup
 from apps.tenants.models import Isp
 
 
@@ -42,8 +40,5 @@ class Command(BaseCommand):
                 self.stdout.write(f"{isp.slug}: {counts}")
                 continue
             path = target_dir / backup_filename(isp)
-            path.write_text(
-                json.dumps(payload, cls=DjangoJSONEncoder, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            path.write_text(dump_isp_backup(payload), encoding="utf-8")
             self.stdout.write(self.style.SUCCESS(f"{isp.slug}: {path} ({counts})"))

@@ -1128,9 +1128,7 @@ def network_map(request):
 @require_POST
 def isp_backup_download(request):
     """Download everything this ISP owns as one JSON file."""
-    from django.core.serializers.json import DjangoJSONEncoder
-
-    from apps.tenants.backup import backup_filename, build_isp_backup
+    from apps.tenants.backup import backup_filename, build_isp_backup, dump_isp_backup
     from core.security import enforce_request_limit
 
     blocked = enforce_request_limit(request, "isp_backup", limit=3, window=300, json=False)
@@ -1155,7 +1153,7 @@ def isp_backup_download(request):
     except Exception:  # noqa: BLE001 - a failed audit row must not lose the export
         log.exception("could not record the backup audit entry for %s", isp.slug)
 
-    body = json.dumps(payload, cls=DjangoJSONEncoder, indent=2, ensure_ascii=False)
+    body = dump_isp_backup(payload)
     response = HttpResponse(body, content_type="application/json; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Content-Length"] = str(len(body.encode("utf-8")))

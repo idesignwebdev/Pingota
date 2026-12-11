@@ -10,6 +10,9 @@ turn a scheduled backup into a crash.
 """
 from __future__ import annotations
 
+import json
+
+from django.core.serializers.json import DjangoJSONEncoder
 from django.utils import timezone
 
 #: Collections and the columns worth keeping. Anything absent from this map is
@@ -144,6 +147,26 @@ def _model(label: str):
     from django.apps import apps
 
     return apps.get_model(label)
+
+
+class BackupJSONEncoder(DjangoJSONEncoder):
+    """Django's encoder plus MongoDB's ObjectId.
+
+    Django's own User table takes an ObjectId key on MongoDB
+    (config/apps.py), so every foreign key to a user -- an audit actor, a
+    voucher's redeemer -- reaches this encoder as an ObjectId, which Django's
+    encoder cannot represent.
+    """
+
+    def default(self, obj):
+        if obj.__class__.__name__ == "ObjectId":
+            return str(obj)
+        return super().default(obj)
+
+
+def dump_isp_backup(payload: dict) -> str:
+    """Serialize a backup document. Every writer must go through this."""
+    return json.dumps(payload, cls=BackupJSONEncoder, indent=2, ensure_ascii=False)
 
 
 def _rows(queryset, fields: list[str], limit: int | None = None) -> list[dict]:

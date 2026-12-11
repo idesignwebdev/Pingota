@@ -114,6 +114,19 @@ class IspBackupTests(TestCase):
         self.client.force_login(self.owner)
         self.assertEqual(self.client.get(reverse("panel:isp_backup")).status_code, 405)
 
+    def test_object_id_values_serialize(self):
+        """Django's User key is an ObjectId on MongoDB; the actor column holds one."""
+        from apps.tenants.backup import dump_isp_backup
+
+        class ObjectId:
+            def __str__(self):
+                return "65f1a2b3c4d5e6f708192a3b"
+
+        body = dump_isp_backup({"audit_log": [{"actor": ObjectId(), "action": "router.reboot"}]})
+
+        self.assertIn("65f1a2b3c4d5e6f708192a3b", body)
+        self.assertEqual(json.loads(body)["audit_log"][0]["actor"], "65f1a2b3c4d5e6f708192a3b")
+
     def test_command_writes_one_file_per_isp(self):
         with tempfile.TemporaryDirectory() as tmp:
             call_command("backup_isp", "--all", "--out", tmp)
