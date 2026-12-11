@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Passes</h1>
-    <p class="muted">What the capture page sells. Prices are charged in {{ isp.currency }}.</p>
+    <p class="muted">Prices are in {{ isp.currency }}.</p>
   </div>
   {% if request.membership.role != "readonly" %}<a class="btn btn--primary btn--sm" href="{% url 'panel:package_add' %}">New package</a>{% endif %}
 </div>

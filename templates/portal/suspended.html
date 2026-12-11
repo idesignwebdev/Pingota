@@ -13,7 +13,6 @@
 </div>
 
 <div class="alert alert--warn" style="margin:20px 0">
-  <span class="alert__label">What this means</span>
   {% if router and router.is_suspended %}
     {{ router.maintenance_notice|default:"Logins on this hotspot are temporarily suspended for maintenance." }}
   {% else %}

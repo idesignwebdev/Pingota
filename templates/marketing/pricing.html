@@ -1,6 +1,6 @@
 {% extends "marketing/base_marketing.html" %}
 {% block title %}Pricing - Pingota{% endblock %}
-{% block description %}Pingota hosting starts at KES 200/month minimum (2% hotspot revenue + KES 20/active PPPoE user). Every network includes a 24-hour trial with no card required.{% endblock %}
+{% block description %}Hosting from KES 200 a month: 2% of hotspot revenue plus KES 20 per active PPPoE user. 24-hour trial.{% endblock %}
 
 {% block content %}
 <section class="section">
@@ -12,9 +12,9 @@
         <h2 style="margin:0">{{ lead_plan.name }}</h2>
         <p class="pricing-card__price">{{ currency }} {{ lead_plan.monthly_price|floatformat:"0g" }}<span>minimum / {{ lead_plan.get_interval_display|lower }}</span></p>
         {% if lead_plan.max_routers == 0 %}
-        <p>Pay as you earn: 2% of hotspot revenue + KES 20 per active PPPoE user per month (KES 200 minimum).</p>
+        <p>2% of hotspot revenue plus KES 20 per active PPPoE user a month. KES 200 minimum, unlimited routers.</p>
         {% elif lead_plan.max_routers == 1 %}
-        <p>One router. For a single hotspot that is finding its first customers.</p>
+        <p>One router.</p>
         {% else %}
         <p>For an estate, campus or market with up to {{ lead_plan.max_routers }} routers. Add a router when the next block comes online.</p>
         {% endif %}
@@ -39,7 +39,7 @@
           {% if plan.max_routers == 0 %}
           <p>Unlimited routers. 2% hotspot + KES 20/PPPoE user.</p>
           {% elif plan.max_routers == 1 %}
-          <p>One router. For a single hotspot that is finding its first customers.</p>
+          <p>One router.</p>
           {% else %}
           <p>Up to {{ plan.max_routers }} routers. For a growing network with several sites to watch.</p>
           {% endif %}
@@ -85,19 +85,19 @@
     <div class="faq-list" style="margin-top:20px">
       <details class="faq-item">
         <summary>How does the pay-as-you-earn pricing work?</summary>
-        <p>There are no per-router tier jumps. You pay <strong>2% of your settled hotspot revenue</strong> plus <strong>KES 20 per active PPPoE subscriber per month</strong>, with a <strong>KES 200 monthly minimum</strong> and unlimited routers.</p>
+        <p>You pay <strong>2% of settled hotspot revenue</strong> plus <strong>KES 20 per active PPPoE subscriber a month</strong>, with a <strong>KES 200 minimum</strong> and unlimited routers.</p>
       </details>
       <details class="faq-item">
         <summary>Where does my customers' money go?</summary>
-        <p>Directly to your own M-Pesa Till/Paybill or Paystack account when you add your keys in Settings. If you haven't added keys yet, Pingota can collect on the platform account and separate your totals clearly in the Revenue report.</p>
+        <p>To your own M-Pesa Till/Paybill or Paystack account once you add keys in Settings. Without keys, Pingota collects on the platform account and splits your totals in the Revenue report.</p>
       </details>
       <details class="faq-item">
         <summary>Can I run both Wi-Fi hotspots and monthly PPPoE customers?</summary>
-        <p>Yes. Create Hotspot or PPPoE packages, manage your PPPoE subscribers under the PPPoE tab, and share your dedicated 2-step PPPoE renewal link so existing subscribers can sign in and pay anytime.</p>
+        <p>Yes. Create Hotspot or PPPoE packages and share the 2-step renewal link so existing subscribers can pay anytime.</p>
       </details>
       <details class="faq-item">
         <summary>What happens if a router loses power or goes offline during a payment?</summary>
-        <p>Paid passes are queued safely and provisioned as soon as the router reconnects. If a router reboots after a power cut, Pingota automatically restores active Hotspot and PPPoE users with their remaining time.</p>
+        <p>Paid passes queue and open when the router reconnects. After a reboot, active users keep their remaining time.</p>
       </details>
       <details class="faq-item">
         <summary>How do customers recover a session if they get disconnected?</summary>
@@ -117,7 +117,7 @@
       </details>
       <details class="faq-item">
         <summary>Is the 24-hour trial really free?</summary>
-        <p>Yes. Every new network gets a 24-hour trial with no card required.</p>
+        <p>Yes. Every new network gets a 24-hour trial.</p>
       </details>
     </div>
   </div>

@@ -1,13 +1,12 @@
 {% extends "marketing/base_marketing.html" %}
 {% block title %}Support and quick help - Pingota{% endblock %}
-{% block description %}Ask about Pingota setup, pricing, or payments. The public assistant only knows the product guide and cannot see account data.{% endblock %}
+{% block description %}Ask about setup, pricing or payments. Quick help reads the product guide only.{% endblock %}
 
 {% block content %}
 <section class="section">
   <div class="wrap">
     <div style="max-width:760px">
       <h1>Support and quick help</h1>
-      <p class="lede">Ask about setup, pricing, or payments before you sign up.</p>
     </div>
 
     {% if sent %}
@@ -72,7 +71,7 @@
         <div class="row-between" style="align-items:start; gap:12px">
           <div>
             <h2 id="quick-help-heading" style="font-size:1.2rem; margin:0">Quick help</h2>
-            <p class="small muted" style="margin:4px 0 0">The public assistant cannot see accounts, routers, payments, or customer data — it only knows the product guide.</p>
+            <p class="small muted" style="margin:4px 0 0">Reads the product guide only. It cannot see accounts, routers, payments, or customer data.</p>
           </div>
           {% if assistant_available %}
             <span class="badge badge--ok">On</span>
@@ -84,7 +83,7 @@
         {% if not assistant_available %}
           <div class="alert alert--info" role="status" style="margin-top:16px">
             <span class="alert__label">Use the form</span>
-            Quick help is off right now. Send a message and the team will reply by email.
+            Quick help is off. Send a message instead.
           </div>
         {% else %}
           <div id="public-assistant-log"
@@ -108,7 +107,7 @@
             <button class="btn btn--primary btn--block" type="submit">Ask quick help</button>
           </form>
 
-          <p class="help" style="margin:10px 0 0">Already have a panel? <a href="{% url 'login' %}">Sign in</a> and use Help to open a ticket with network context.</p>
+          <p class="help" style="margin:10px 0 0">Already have a panel? <a href="{% url 'login' %}">Sign in</a> and use Help.</p>
         {% endif %}
       </section>
     </div>

@@ -82,7 +82,7 @@ def _policy_for(isp):
 def limits_for(isp=None, *, via_own_provider: bool = False) -> dict:
     """Effective caps for this ISP: settings defaults plus DB overrides."""
     policy = _policy_for(isp)
-    isp_daily = _setting_int("NOTIFICATION_ISP_DAILY_LIMIT", 500)
+    isp_daily = _setting_int("NOTIFICATION_ISP_DAILY_LIMIT", 200)
     # Own-provider mail is at the ISP's cost: 0 means no per-ISP daily cap
     # unless the ISP sets one (policy or its provider config).
     try:

@@ -58,7 +58,7 @@ Limits (settings defaults; per-ISP overrides in `tenants.NotificationPolicy`):
 
 | Limit | Setting | Default |
 |---|---|---|
-| Per ISP per day (email + SMS combined, platform provider) | `NOTIFICATION_ISP_DAILY_LIMIT` | 500 |
+| Per ISP per day (email + SMS combined, platform provider) | `NOTIFICATION_ISP_DAILY_LIMIT` | 200 |
 | Per recipient per day (per channel, whole platform) | `NOTIFICATION_RECIPIENT_DAILY_LIMIT` | 20 |
 | Global platform email per hour (under the ~200/hr host cap) | `NOTIFICATION_GLOBAL_HOURLY_LIMIT` | 150 |
 | Per ISP per day through the ISP's own email provider | `NOTIFICATION_OWN_PROVIDER_ISP_DAILY_LIMIT` | 0 = no cap (at the ISP's cost); set a positive value or a per-ISP override to cap it |

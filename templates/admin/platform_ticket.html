@@ -90,7 +90,6 @@
             {% csrf_token %}<button class="btn btn--quiet btn--sm btn--block" type="submit">Hide phone numbers again</button>
           </form>
           {% endif %}
-          <p class="help">No provider keys, passwords, or customer phone numbers are included here.</p>
           {% if isp_tickets %}
             <h4 style="margin:12px 0 6px">Other tickets from this ISP</h4>
             <div class="stack-8 small">{% for t in isp_tickets %}<div><a href="{% url 'platform:support_ticket' t.id %}">{{ t.subject|truncatechars:52 }}</a> <span class="muted">· {{ t.get_status_display }}</span></div>{% endfor %}</div>

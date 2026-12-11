@@ -158,6 +158,11 @@ class EmailBudgetTests(BudgetTestCase):
         self.assertTrue(NotificationLog.objects.filter(scope="budget_warning_80").exists())
         self.assertTrue(NotificationLog.objects.filter(scope="budget_warning_exhausted").exists())
 
+    @override_settings(NOTIFICATION_ISP_DAILY_LIMIT=0)
+    def test_default_isp_daily_limit_is_200(self):
+        isp = make_isp()
+        self.assertEqual(notifications.limits_for(isp)["isp_daily"], 200)
+
     def test_midnight_rollover_in_nairobi(self):
         isp = make_isp()
         nairobi = ZoneInfo("Africa/Nairobi")

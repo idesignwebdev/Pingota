@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Notifications</h1>
-    <p class="muted">Today's message budget for {{ isp.name }}, and your own email and SMS providers.</p>
+    <p class="muted">Message budget for {{ isp.name }} today.</p>
   </div>
   <a class="btn btn--secondary btn--sm" href="{% url 'panel:settings' %}">Back to settings</a>
 </div>
@@ -29,7 +29,6 @@
     <div style="height:100%; width:{{ budget.isp_percent }}%; background:var(--navy)"></div>
   </div>
   <p class="small muted" style="margin:12px 0 0">
-    Configure your own provider to have unlimited emails at your cost, or use the platform provider with a daily cap.
     Own email provider: {% if budget.own_unlimited %}no daily cap {% else %}{{ budget.own_used }} of {{ budget.own_limit }} used today, {{ budget.own_remaining }} left{% endif %}.
     Each address or phone number can receive up to {{ budget.recipient_limit }} messages a day across the platform.
   </p>
@@ -164,7 +163,6 @@
   <div class="page-head" style="margin-bottom:16px">
     <div>
       <h2 style="margin:0">SMS</h2>
-      <p class="muted">Voucher resends, payment confirmations, router alerts, and support replies from one sender identity.</p>
     </div>
   </div>
   {% include "partials/sms_section.html" %}

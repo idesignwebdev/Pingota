@@ -428,7 +428,7 @@ OPERATOR_ALERT_EMAIL = env("OPERATOR_ALERT_EMAIL", "")
 # per-ISP caps in tenants.NotificationPolicy. Like the sign-in limits, the
 # budget is off while the test suite runs unless explicitly enabled.
 NOTIFICATION_LIMITS_ENABLED = env_bool("NOTIFICATION_LIMITS_ENABLED", not TESTING)
-NOTIFICATION_ISP_DAILY_LIMIT = int(env("NOTIFICATION_ISP_DAILY_LIMIT", "500"))
+NOTIFICATION_ISP_DAILY_LIMIT = int(env("NOTIFICATION_ISP_DAILY_LIMIT", "200"))
 NOTIFICATION_RECIPIENT_DAILY_LIMIT = int(env("NOTIFICATION_RECIPIENT_DAILY_LIMIT", "20"))
 # Stay under the mail host's hourly cap (Truehost allows about 200/hour).
 NOTIFICATION_GLOBAL_HOURLY_LIMIT = int(env("NOTIFICATION_GLOBAL_HOURLY_LIMIT", "150"))

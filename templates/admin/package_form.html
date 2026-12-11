@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>{% if package %}Edit {{ package.name }}{% else %}New package{% endif %}</h1>
-    <p class="muted">Configure the package on the left and drag packages on the right to set their portal order.</p>
+    <p class="muted">Drag the list on the right to set portal order.</p>
   </div>
 </div>
 
@@ -79,7 +79,7 @@
         <div>
           <label for="device_limit">Devices per purchase</label>
           <input id="device_limit" name="device_limit" type="number" min="1" max="20" value="{{ package.device_limit|default:1 }}">
-          <p class="help">Hotspot guests can enter their support code on another device. At the limit, a new device replaces the oldest secondary device. PPPoE accounts use one router login.</p>
+          <p class="help">A guest can reuse the support code on another device; at the limit, the oldest device is replaced.</p>
         </div>
 
         <fieldset style="border:1px solid var(--line); border-radius:10px; padding:14px">
@@ -123,7 +123,6 @@
       <h3 style="margin:0">Packages &amp; order</h3>
       <span id="reorder-status" class="small muted">Drag to reorder</span>
     </div>
-    <p class="small muted" style="margin:0 0 12px">Existing packages appear on the portal in this exact order.</p>
 
     <ul id="pkg-sortable" style="list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px"
         data-reorder-url="{% url 'panel:package_reorder' %}">

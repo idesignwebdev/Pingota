@@ -16,7 +16,7 @@
 
       <div class="docs-content">
         <h1>Set up Pingota</h1>
-        <p class="lede">Three things get a network selling access: this server running, a router that dials in, and a payment account. Each can be tested on its own, so you can connect the router before you take a shilling.</p>
+        <p class="lede">Three things get a network selling access: the server, a router that dials in, and a payment account. Each can be tested on its own.</p>
 
         <section id="install" class="docs-section">
           <h2>1. Deploy the server</h2>
@@ -64,7 +64,7 @@ docker compose up -d --build</code></pre>
             </li>
             <li class="step">
               <span class="step__num">04</span>
-              <div><h3>Wait for Connected</h3><p>The router reports its model and RouterOS version back to the panel. The block is safe to paste twice; nothing is duplicated.</p></div>
+              <div><h3>Wait for Connected</h3><p>The router reports its model and RouterOS version to the panel. The block can be pasted twice.</p></div>
             </li>
           </ol>
         </section>
@@ -81,7 +81,7 @@ docker compose up -d --build</code></pre>
               <p>Add your shortcode, consumer key, consumer secret and Lipa na M-Pesa passkey. Register the callback URL shown in Settings with Daraja.</p>
             </div>
           </div>
-          <p style="margin-top:16px">The payment confirmation is verified before the router is touched. A failed or duplicate callback cannot open access twice.</p>
+          <p style="margin-top:16px">Payment is verified before the router is touched, so a duplicate callback cannot open access twice.</p>
         </section>
 
         <section id="operations" class="docs-section">
@@ -90,7 +90,7 @@ docker compose up -d --build</code></pre>
           <p><strong>Vouchers</strong> are generated in batches. Print the sheet, sell the codes at the counter, and void a batch if a sheet leaks. Each code works once.</p>
           <p><strong>Fair use</strong> is read from router byte counters. When a pass reaches its data allowance, the device is moved to a slow profile or cut off, depending on the pass.</p>
           <p><strong>The sweeper</strong> runs inside the web process. It expires grants, retries provisioning for paid grants whose router was down, and samples router health once a minute. To run it from cron instead, set <span class="mono">SCHEDULER_ENABLED=false</span> and run <span class="mono">python manage.py tick</span> every 30 seconds.</p>
-          <p><strong>Backups</strong> are the database dump plus the compose volume. Nothing else holds state. Take a dump before every upgrade because migrations are forward-only.</p>
+          <p><strong>Backups</strong> are the database dump plus the compose volume. Take a dump before every upgrade; migrations are forward-only.</p>
         </section>
       </div>
     </div>

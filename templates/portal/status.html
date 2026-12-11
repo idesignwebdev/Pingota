@@ -6,7 +6,6 @@
 {% if payment.status == "paid" and grant.is_live %}
   <div class="portal__lead">
     <h1>You are online</h1>
-    <p class="lede">{{ grant.package.name }} is active on this device.</p>
   </div>
 
   <div class="pass" style="margin:20px 0">
@@ -21,7 +20,6 @@
     <a class="btn btn--primary btn--block btn--pill" style="margin:20px 0 10px 0" href="{{ connect_url }}">Autoconnect</a>
   {% endif %}
 
-  <p class="status-note">Access ends at the time shown.</p>
   <a class="btn btn--secondary btn--block btn--pill" style="margin-top:10px" href="/portal/{{ isp.slug }}/pass/">View my passes</a>
 
 {% elif payment.status == "paid" and grant %}
@@ -65,7 +63,6 @@
 {% elif payment.status == "failed" %}
   <div class="portal__lead">
     <h1>Payment did not go through</h1>
-    <p class="lede">The payment was cancelled or declined.</p>
   </div>
 
   <div class="row" style="gap:8px; margin-top:20px; flex-wrap:wrap">

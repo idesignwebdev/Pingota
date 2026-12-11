@@ -5,7 +5,6 @@
 {% block portal %}
 <div class="portal__lead">
   <h1>Voucher accepted</h1>
-  <p class="lede">{{ voucher.package.name }} is now on this device.</p>
 </div>
 
 <div class="pass" style="margin:20px 0">
@@ -26,7 +25,6 @@
     <a class="btn btn--secondary btn--block" style="margin-top:16px" href="/portal/{{ isp.slug }}/">Check again</a>
   </div>
 {% else %}
-  <p class="status-note">Your pass is active.</p>
   <a class="btn btn--secondary btn--block" style="margin-top:20px" href="/portal/{{ isp.slug }}/">Connect this device</a>
 {% endif %}
 {% endblock %}

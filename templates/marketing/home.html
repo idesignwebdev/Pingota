@@ -1,13 +1,13 @@
 {% extends "marketing/base_marketing.html" %}
 {% block title %}Pingota - Hotspot &amp; PPPoE billing for MikroTik networks{% endblock %}
-{% block description %}Sell Wi-Fi hotspot passes and manage PPPoE subscribers on MikroTik. Customers pay by M-Pesa or card and get online automatically. 24-hour trial, no card required.{% endblock %}
+{% block description %}Sell Wi-Fi passes and bill PPPoE subscribers on MikroTik. M-Pesa and card payments, 24-hour trial.{% endblock %}
 
 {% block content %}
 <section class="hero">
   <div class="wrap hero__grid">
     <div>
-      <h1>Hotspot &amp; PPPoE billing, built for Kenyan ISPs.</h1>
-      <p class="lede">Sell prepaid Wi-Fi passes on a fast captive portal and manage monthly home or office PPPoE subscribers from one panel — with M-Pesa, vouchers, and automatic router provisioning.</p>
+      <h1>Hotspot &amp; PPPoE billing for MikroTik.</h1>
+      <p class="lede">Sell prepaid Wi-Fi passes and bill monthly subscribers from one panel, with M-Pesa and card payments.</p>
       <div class="hero__actions">
         <a class="btn btn--primary" href="/signup/">Start a 24-hour trial</a>
         <a class="btn btn--secondary" href="/pricing/">See pricing</a>
@@ -17,19 +17,19 @@
     <div class="flow" role="group" aria-label="How a customer gets online">
       <div class="flow__step">
         <span class="flow__num">1</span>
-        <div><strong>Customer connects or signs in</strong><p>Hotspot guests land on your mobile-first portal; PPPoE users sign in with their account username.</p></div>
+        <div><strong>Customer connects</strong><p>Hotspot guests see your portal. PPPoE users sign in with their username.</p></div>
       </div>
       <div class="flow__step">
         <span class="flow__num">2</span>
-        <div><strong>Picks a package</strong><p>Hourly, daily, weekly, or monthly plans arranged in your preferred order.</p></div>
+        <div><strong>Picks a package</strong><p>Hourly, daily, weekly or monthly, in your order.</p></div>
       </div>
       <div class="flow__step">
         <span class="flow__num">3</span>
-        <div><strong>Pays via M-Pesa or Card</strong><p>Instant STK Push or card checkout, verified server-side before activation.</p></div>
+        <div><strong>Pays by M-Pesa or card</strong><p>STK Push or card checkout, checked before access opens.</p></div>
       </div>
       <div class="flow__step">
         <span class="flow__num">4</span>
-        <div><strong>Router opens access</strong><p>MikroTik activates the Hotspot pass or PPPoE secret and enforces expiry automatically.</p></div>
+        <div><strong>Router opens access</strong><p>MikroTik applies the pass or PPPoE secret and enforces expiry.</p></div>
       </div>
     </div>
   </div>
@@ -38,28 +38,28 @@
 <section class="section" id="platform">
   <div class="wrap">
     <div class="section__head">
-      <h2>Monitoring, billing &amp; network control</h2>
+      <h2>Monitoring, billing and network control</h2>
     </div>
 
     <div class="feature-lead">
       <div class="card card--lead">
         <h3>Live access &amp; PPPoE control</h3>
-        <p>Track every active hotspot session and PPPoE subscriber in one place — with device MAC or username, package, router, and remaining time.</p>
+        <p>Every active session and subscriber in one list: device, package, router and time left.</p>
         <ul class="check-list">
-          <li>Add time to an active pass without asking the customer to pay again.</li>
-          <li>Create, renew, and revoke home/office PPPoE accounts directly on MikroTik.</li>
-          <li>Disconnect or revoke a device immediately if a pass is shared or abused.</li>
-          <li>Every staff action (vouchers, price edits, extensions) is logged with who did it.</li>
+          <li>Add time to a live pass without a second payment.</li>
+          <li>Create, renew and revoke PPPoE accounts on MikroTik.</li>
+          <li>Disconnect a device when a pass is shared.</li>
+          <li>Staff actions are logged with the person who did them.</li>
         </ul>
       </div>
       <div class="feature-lead__side">
         <div class="card">
-          <h3>Speed, FUP &amp; reboot recovery</h3>
-          <p>Set download/upload limits and optional data caps per package. If a router loses power and reboots, Pingota restores active Hotspot and PPPoE users with their remaining time.</p>
+          <h3>Speed and data caps</h3>
+          <p>Download and upload limits and optional data caps per package. After a router reboot, active users keep their remaining time.</p>
         </div>
         <div class="card">
-          <h3>Router health &amp; offline queue</h3>
-          <p>Samples CPU, uptime, latency, and online users every minute. If a router is briefly offline during payment, paid passes queue and activate automatically once it returns.</p>
+          <h3>Router health</h3>
+          <p>CPU, uptime, latency and online users every minute. A paid pass queues while the router is offline and opens when it returns.</p>
         </div>
       </div>
     </div>
@@ -67,49 +67,49 @@
     <div class="grid-3" id="network" style="gap:16px; margin-top:24px">
       <div class="card">
         <h3>Hotspot &amp; PPPoE</h3>
-        <p class="small">Run public Wi-Fi hotspots and monthly home/office PPPoE fiber or wireless subscribers from the same dashboard.</p>
+        <p class="small">Public Wi-Fi passes and monthly subscribers on one dashboard.</p>
       </div>
       <div class="card">
-        <h3>M-Pesa &amp; Card Payments</h3>
-        <p class="small">Settle directly to your own Paybill/Till or Paystack account, or use platform collection with separated revenue reports.</p>
+        <h3>M-Pesa and card payments</h3>
+        <p class="small">Settle to your own Paybill, Till or Paystack account.</p>
       </div>
       <div class="card">
-        <h3>2-Step PPPoE Renewal</h3>
-        <p class="small">PPPoE customers verify their existing username first before paying, preventing accidental payments from walk-in guests.</p>
+        <h3>Two-step PPPoE renewal</h3>
+        <p class="small">Subscribers confirm their username before paying.</p>
       </div>
       <div class="card">
-        <h3>One-Paste Router Setup</h3>
-        <p class="small">Works behind CGNAT, Starlink, or 4G/5G without a public IP. Once connected, onboarding credentials are hidden automatically.</p>
+        <h3>One-paste router setup</h3>
+        <p class="small">Works behind CGNAT, Starlink or 4G. No public IP needed.</p>
       </div>
       <div class="card">
-        <h3>Drag-and-Drop Packages</h3>
-        <p class="small">Create hourly, daily, weekly, or monthly packages and drag them into the exact order you want customers to see.</p>
+        <h3>Drag-and-drop packages</h3>
+        <p class="small">Order packages the way customers should see them.</p>
       </div>
       <div class="card">
-        <h3>Vouchers &amp; Self-Reconnect</h3>
-        <p class="small">Print unambiguous 8-character voucher sheets for cash sales, and let guests self-reconnect with their M-Pesa receipt or support code.</p>
+        <h3>Vouchers and reconnects</h3>
+        <p class="small">Print 8-character voucher sheets. Guests reconnect with their receipt code.</p>
       </div>
     </div>
 
     <div class="feature-lead" style="margin-top:24px">
       <div class="card card--lead">
-        <h3>AI quick help that checks this network</h3>
-        <p>Ask in plain words inside your panel. Quick help reads this network only and changes nothing.</p>
+        <h3>Quick help that reads this network</h3>
+        <p>Ask in plain words in the panel.</p>
         <ul class="check-list">
           <li>Router status, recent errors, and whether a payment settled.</li>
-          <li>Revenue totals for the last 24 hours, 7 days, and 30 days.</li>
-          <li>SMS wallet balance and price per message part.</li>
-          <li>If it cannot answer, open a ticket with the conversation attached.</li>
+          <li>Revenue for the last 24 hours, 7 days and 30 days.</li>
+          <li>SMS wallet balance and price per message.</li>
+          <li>If it cannot answer, it opens a ticket with the conversation attached.</li>
         </ul>
       </div>
       <div class="feature-lead__side">
         <div class="card">
           <h3>SMS add-on</h3>
-          <p class="small">Send voucher codes, receipts, and support replies by SMS. Top up a prepaid wallet by M-Pesa, set a sender ID and daily cap, and see every message in the log — or connect your own SMS provider account. Failed sends retry, and undelivered messages are refunded to the wallet.</p>
+          <p class="small">Send voucher codes, receipts and replies by SMS. Top up by M-Pesa, set a sender ID and a daily cap, and see every message in the log. Failed sends retry; undelivered messages are refunded.</p>
         </div>
         <div class="card">
-          <h3>Support tickets &amp; portal chat</h3>
-          <p class="small">Guests message your team from the captive portal, and offline guests get an SMS reply instead. Tickets to Pingota support carry router, payment, and error context, and replies arrive on the ticket in your panel and by email.</p>
+          <h3>Tickets and portal chat</h3>
+          <p class="small">Guests message your team from the portal, or get an SMS reply when they are offline. Replies arrive in the panel and by email.</p>
         </div>
       </div>
     </div>
@@ -119,20 +119,20 @@
 <section class="section section--alt" id="earnings-model">
   <div class="wrap">
     <div class="section__head">
-      <h2>Built for operators &amp; teams</h2>
+      <h2>Built for operators and teams</h2>
     </div>
     <div class="grid-3" style="gap:16px">
       <div class="card">
         <h3>Pay as you earn</h3>
-        <p class="small">Unlimited routers on one Standard plan: <strong>2% of hotspot revenue</strong> + <strong>KES 20 per active PPPoE user/month</strong>, with a <strong>KES 200</strong> monthly minimum.</p>
+        <p class="small">Unlimited routers: <strong>2% of hotspot revenue</strong> plus <strong>KES 20 per active PPPoE user a month</strong>, minimum <strong>KES 200</strong>.</p>
       </div>
       <div class="card">
         <h3>Separated revenue reports</h3>
-        <p class="small">See 30-day totals split cleanly between your own M-Pesa/Paystack account and any platform-collected payments, plus a live monthly fee estimate.</p>
+        <p class="small">30-day totals split between your own account and platform-collected payments, with a live fee estimate.</p>
       </div>
       <div class="card">
-        <h3>Roles &amp; staff audit log</h3>
-        <p class="small">Assign Owner, Staff, or Read-only roles. Payment keys stay locked to Owners while voucher batches, package edits, and grant changes are audited.</p>
+        <h3>Roles and audit log</h3>
+        <p class="small">Owner, Staff or Read-only. Payment keys stay with Owners; voucher, price and grant changes are logged.</p>
       </div>
     </div>
   </div>
@@ -143,12 +143,12 @@
     <div class="feature-lead">
       <div class="card card--lead">
         <h2 style="font-size:1.5rem; margin-top:0">Questions before you sign up?</h2>
-        <p>Ask quick help about setup, pricing, M-Pesa settlement, or the SMS add-on. The public assistant reads only the product guide.</p>
+        <p>Ask quick help, or send a message and we reply by email.</p>
         <a class="btn btn--secondary" href="/support/">Open support and quick help</a>
       </div>
       <div class="card">
         <h2 style="font-size:1.1rem; margin-top:0">Talk to a person</h2>
-        <p class="small">Send your network size, where you operate, and what you want to bill. We reply by email.</p>
+        <p class="small">Tell us how many routers you run and what you want to bill. We reply by email.</p>
         <a class="btn btn--quiet" href="/support/#contact">Send a message</a>
       </div>
     </div>
@@ -158,12 +158,11 @@
 <section class="cta-band">
   <div class="wrap cta-band__inner">
     <div>
-      <h2>Start your free 24-hour trial</h2>
-      <p>Create a panel, connect your MikroTik router, and pay only as you earn — starting from KES 200/month.</p>
+      <h2>Start a 24-hour trial</h2>
+      <p>Create a panel, connect your router, and pay as you earn from KES 200 a month.</p>
     </div>
     <div class="cta-band__actions">
       <a class="btn btn--primary" href="/signup/">Create a panel</a>
-      <a class="btn btn--secondary" href="/pricing/">See pricing</a>
     </div>
   </div>
 </section>
