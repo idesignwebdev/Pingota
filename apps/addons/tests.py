@@ -315,10 +315,11 @@ class OwnProviderAdapterTests(SMSBase):
         self.assertEqual(result.message_id, "70055777")
         self.assertEqual(result.provider, "mobitech")
         _method, url, kwargs = _FakeClient.calls[0]
-        self.assertIn("api.mobitechtechnologies.com", url)
+        self.assertIn("textapi.mobitechtechnologies.com/sms/sendsms", url)
         self.assertEqual(kwargs["headers"]["h_api_key"], "test-key")
         self.assertEqual(kwargs["json"]["service_id"], 0)
         self.assertEqual(kwargs["json"]["sender_name"], "ALPHA")
+        self.assertEqual(kwargs["json"]["mobile"], "254712345678")
 
     def test_mobitech_error_code_is_failure(self):
         from apps.addons.providers import MobitechProvider
@@ -329,6 +330,79 @@ class OwnProviderAdapterTests(SMSBase):
         )
         self.assertFalse(result.ok)
         self.assertIn("Low bulk credits", result.error)
+        # Docs: retry only on 1005; low credit needs a top-up, not a retry.
+        self.assertFalse(result.retryable)
+
+    def test_mobitech_system_error_is_retryable(self):
+        from apps.addons.providers import MobitechProvider
+
+        result = self._send(
+            MobitechProvider(self._config("mobitech", username="")),
+            [{"status_code": 1005, "status_desc": "Internal system error"}],
+        )
+        self.assertFalse(result.ok)
+        self.assertTrue(result.retryable)
+
+    def test_mobitech_missing_sender_never_calls_the_api(self):
+        from apps.addons.providers import MobitechProvider
+
+        config = self._config("mobitech", username="", sender_id="")
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            result = MobitechProvider(config).send("254712345678", "Hi", sender_id="")
+        self.assertEqual(_FakeClient.calls, [])
+        self.assertFalse(result.ok)
+        self.assertFalse(result.retryable)
+        self.assertIn("Sender ID is missing", result.error)
+
+    def test_mobitech_delivery_report_uses_getdlr(self):
+        from apps.addons.providers import MobitechProvider
+
+        _FakeClient.response = _FakeResponse(
+            {
+                "status": "ok",
+                "status_message": "record found",
+                "data": {"message_id": "70055777", "dlr_status": "17", "dlr_desc": "NOT_DELIVERED"},
+            }
+        )
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            state, cause = MobitechProvider(self._config("mobitech", username="")).delivery_report("70055777")
+        self.assertEqual((state, cause), ("failed", "NOT_DELIVERED"))
+        _method, url, kwargs = _FakeClient.calls[0]
+        self.assertIn("textapi.mobitechtechnologies.com/sms/getdlr", url)
+        self.assertEqual(kwargs["params"]["message_id"], "70055777")
+        self.assertEqual(kwargs["headers"]["api_key"], "test-key")
+
+    def test_mobitech_platform_delivery_failure_refunds_the_wallet(self):
+        config = PlatformSMSConfig.objects.create(
+            provider="mobitech", sender_id="PINGOTA", enabled=True
+        )
+        config.set_api_key("platform-key")
+        config.save()
+        row = SMSLog.objects.create(
+            isp=self.isp,
+            to="254712345678",
+            purpose="voucher_resend",
+            body="Your voucher code is TEST1.",
+            parts=2,
+            cost=Decimal("2.00"),
+            status="sent",
+            mode="platform",
+            provider="mobitech",
+            provider_message_id="70055777",
+            sent_at=timezone.now() - timedelta(minutes=5),
+        )
+        with patch("apps.addons.services.MobitechProvider") as provider_cls:
+            provider_cls.return_value.delivery_report.return_value = ("failed", "AbsentSubscriber")
+            self.assertEqual(reconcile_sms_deliveries(), 1)
+            # A second run must not refund twice.
+            self.assertEqual(reconcile_sms_deliveries(), 0)
+        row.refresh_from_db()
+        self.assertEqual(row.delivery_status, "failed")
+        self.assertIsNotNone(row.refunded_at)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, Decimal("102.00"))
 
     def test_zetatel_success_and_payload(self):
         from apps.addons.providers import ZetatelProvider

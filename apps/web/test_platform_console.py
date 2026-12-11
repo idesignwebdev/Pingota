@@ -326,10 +326,8 @@ class PlatformSMSProviderTests(TestCase):
         self.assertNotEqual(config.api_key, "platform-secret-key")
         audit = PlatformAuditLog.objects.get(action="sms.platform_provider")
         self.assertNotIn("platform-secret-key", audit.detail)
-        with mock.patch("apps.addons.providers.MobitechProvider.balance", return_value="12 units"):
-            page = self.client.get(reverse("platform:sms"))
+        page = self.client.get(reverse("platform:sms"))
         self.assertContains(page, "Platform provider")
-        self.assertContains(page, "12 units")
         self.assertNotContains(page, "platform-secret-key")
 
     def test_support_role_cannot_save_platform_provider(self):

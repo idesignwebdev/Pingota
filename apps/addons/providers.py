@@ -24,6 +24,9 @@ class ProviderSendResult:
     message_id: str = ""
     error: str = ""
     provider: str = ""
+    # False when retrying the identical request cannot succeed (bad sender,
+    # invalid number, no credit); the outbox then fails and refunds at once.
+    retryable: bool = True
 
 
 class SMSProvider:
@@ -205,9 +208,17 @@ class TextSMSProvider(SMSProvider):
 
 
 class MobitechProvider(SMSProvider):
-    """Mobitech bulk SMS: h_api_key header, service_id 0 for bulk messaging."""
+    """Mobitech bulk SMS per https://mobitechtechnologies.com/developers/bulk-sms.
+
+    Base URL textapi.mobitechtechnologies.com, h_api_key header, JSON body
+    with mobile in international format (no +), an approved sender_name and
+    service_id 0. Only status_code 1000 means accepted; every other code
+    needs a request/account fix first (1005 alone is retryable). Delivery is
+    confirmed later via GET /sms/getdlr with the api_key header.
+    """
 
     name = "mobitech"
+    BASE_URL = "https://textapi.mobitechtechnologies.com"
 
     def __init__(self, config):
         self.config = config
@@ -221,17 +232,25 @@ class MobitechProvider(SMSProvider):
     def send(self, to: str, text: str, sender_id: str = "") -> ProviderSendResult:
         if not self.config or not self.config.get_api_key():
             return ProviderSendResult(ok=False, error="Mobitech API key is missing.", provider=self.name)
+        sender = (sender_id or self.config.sender_id or "").strip()
+        if not sender:
+            return ProviderSendResult(
+                ok=False,
+                error="Sender ID is missing. Save your approved Mobitech sender ID first.",
+                provider=self.name,
+                retryable=False,
+            )
         payload = {
             "mobile": to,
             "response_type": "json",
-            "sender_name": sender_id or self.config.sender_id,
+            "sender_name": sender,
             "service_id": 0,
             "message": text,
         }
         try:
             with httpx.Client(timeout=10.0) as client:
                 resp = client.post(
-                    "https://api.mobitechtechnologies.com/sms/sendsms",
+                    f"{self.BASE_URL}/sms/sendsms",
                     json=payload,
                     headers=self._headers(),
                 )
@@ -245,11 +264,13 @@ class MobitechProvider(SMSProvider):
             )
         rows = body if isinstance(body, list) else [body] if isinstance(body, dict) else []
         first = rows[0] if rows else {}
-        if str(first.get("status_code") or "") != "1000":
+        code = str(first.get("status_code") or "")
+        if code != "1000":
             return ProviderSendResult(
                 ok=False,
                 error=str(first.get("status_desc") or "Mobitech rejected the message.")[:300],
                 provider=self.name,
+                retryable=code == "1005",
             )
         return ProviderSendResult(
             ok=True,
@@ -258,19 +279,38 @@ class MobitechProvider(SMSProvider):
             provider=self.name,
         )
 
-    def balance(self) -> str:
-        if not self.config or not self.config.get_api_key():
-            return "Not configured"
+    def delivery_report(self, message_id: str) -> tuple[str, str]:
+        """GET /sms/getdlr by message_id: ("delivered"|"failed"|"pending"|"unknown", cause)."""
+        if not self.config or not self.config.get_api_key() or not message_id:
+            return "unknown", ""
         try:
-            with httpx.Client(timeout=8.0) as client:
+            with httpx.Client(timeout=10.0) as client:
                 resp = client.get(
-                    "https://api.mobitechtechnologies.com/sms/units", headers=self._headers()
+                    f"{self.BASE_URL}/sms/getdlr",
+                    params={"message_id": message_id},
+                    headers={"api_key": self.config.get_api_key(), "Accept": "application/json"},
                 )
-            data = resp.json() if resp.content else {}
-            return str((data or {}).get("credit_balance") or "Not reported")
+            body = resp.json() if resp.content else {}
         except (httpx.HTTPError, ValueError) as exc:
-            log.warning("Mobitech balance check failed: %s", exc)
-            return "Balance unavailable"
+            log.warning("Mobitech delivery report failed: %s", exc)
+            return "unknown", ""
+        if resp.status_code >= 400 or not isinstance(body, dict):
+            return "unknown", ""
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        code = str(data.get("dlr_status") or "")
+        cause = str(data.get("dlr_desc") or "")[:300]
+        if code in {"1", "18"}:
+            return "delivered", cause
+        if code in {"3", "7", "10", "13", "15", "16", "17", "21", "23", "25", "27"}:
+            return "failed", cause or "Delivery failed."
+        if code:
+            return "pending", cause
+        return "unknown", cause
+
+    def balance(self) -> str:
+        # The documented API has no balance endpoint; credit_balance comes
+        # back in send responses and is shown in the Mobitech portal.
+        return "Not reported"
 
 
 class ZetatelProvider(SMSProvider):

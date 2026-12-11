@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from apps.addons.models import (
     Addon,
+    PlatformSMSConfig,
     SMSLog,
     SMSProviderConfig,
     SMSTopup,
@@ -24,7 +25,7 @@ from apps.addons.models import (
     Wallet,
     WalletTransaction,
 )
-from apps.addons.providers import ZetatelProvider, provider_for
+from apps.addons.providers import MobitechProvider, ZetatelProvider, provider_for
 from core.times import start_of_day, to_display
 
 log = logging.getLogger(__name__)
@@ -457,7 +458,7 @@ def process_sms_log(log_id) -> str:
 
     attempts = row.attempts
     max_attempts = int(getattr(settings, "SMS_MAX_ATTEMPTS", 4))
-    if attempts >= max_attempts:
+    if attempts >= max_attempts or not getattr(result, "retryable", True):
         SMSLog.objects.filter(pk=row.pk).update(
             status="failed",
             error=(result.error or result.message or "Delivery failed.")[:1000],
@@ -507,18 +508,18 @@ def drain_sms_queue(limit: int = 20) -> int:
 
 
 def reconcile_sms_deliveries(limit: int = 20) -> int:
-    """Check handset delivery for Zettatel submissions still marked sent.
+    """Check handset delivery for provider submissions still marked sent.
 
-    Zettatel's send response means accepted, not delivered: its MIS report
-    can later say FAILED with a cause. Own-provider sends carry no wallet
-    debit to undo, so this only records the verdict where the panel shows it.
+    A send response only means accepted: Zettatel's MIS report and
+    Mobitech's getdlr can later say failed with a cause. Platform-mode
+    failures refund the wallet debit (once, by reference); own-provider
+    sends carry no Pingota debit and only record the verdict.
     """
     now = timezone.now()
     rows = list(
         SMSLog.objects.filter(
             status="sent",
-            mode="own_provider",
-            provider="zetatel",
+            provider__in=["zetatel", "mobitech"],
             provider_message_id__gt="",
             delivery_status__in=["", "pending"],
             sent_at__isnull=False,
@@ -528,20 +529,45 @@ def reconcile_sms_deliveries(limit: int = 20) -> int:
     )
     checked = 0
     for row in rows:
-        config = SMSProviderConfig.objects.filter(isp=row.isp, provider="zetatel").first()
-        if config is None or not config.username or not config.get_api_key():
+        if row.mode == "platform":
+            config = (
+                PlatformSMSConfig.objects.filter(provider=row.provider, enabled=True)
+                .order_by("-updated_at")
+                .first()
+            )
+        else:
+            config = SMSProviderConfig.objects.filter(isp=row.isp, provider=row.provider).first()
+        if config is None or not config.get_api_key():
             continue
-        sent_day = to_display(row.sent_at).date()
-        state, cause = ZetatelProvider(config).delivery_report(
-            row.provider_message_id,
-            sent_day - timedelta(days=1),
-            sent_day + timedelta(days=1),
-        )
+        if row.provider == "mobitech":
+            state, cause = MobitechProvider(config).delivery_report(row.provider_message_id)
+        else:
+            if not config.username:
+                continue
+            sent_day = to_display(row.sent_at).date()
+            state, cause = ZetatelProvider(config).delivery_report(
+                row.provider_message_id,
+                sent_day - timedelta(days=1),
+                sent_day + timedelta(days=1),
+            )
         updates = {"delivery_checked_at": now}
         if state in {"delivered", "failed", "pending"}:
             updates["delivery_status"] = state
         if state == "failed":
             updates["error"] = (cause or "Delivery failed.")[:1000]
+            if row.mode == "platform" and row.cost > 0 and not row.refunded_at:
+                try:
+                    refund = credit_wallet(
+                        row.isp,
+                        row.cost,
+                        reference=f"sms-refund:{row.pk}",
+                        kind="refund",
+                        reason=f"Refund for undelivered {row.purpose} SMS",
+                    )
+                    if refund:
+                        updates["refunded_at"] = now
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("SMS delivery refund failed for %s: %s", row.pk, exc)
         SMSLog.objects.filter(pk=row.pk).update(**updates)
         checked += 1
     return checked
