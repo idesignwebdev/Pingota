@@ -347,6 +347,7 @@ def send_sms(
         isp=tenant,
         classification=budget_class,
         via_own_provider=addon.mode == "own_provider",
+        subject=f"SMS · {(purpose or 'general').replace('_', ' ')}",
     )
     if not decision.allowed:
         return SMSResult(
@@ -407,6 +408,7 @@ def send_sms(
         recipient=phone,
         status="sent",
         provider=addon.mode,
+        subject=f"SMS · {(purpose or 'general').replace('_', ' ')}",
     )
     dispatch_sms(log_row.pk)
     return SMSResult(ok=True, message=f"SMS queued for {phone}.", log=log_row, code="queued")
@@ -529,6 +531,7 @@ def send_test_sms(tenant, *, actor=None) -> SMSResult:
         isp=tenant,
         classification="normal",
         via_own_provider=True,
+        subject="SMS test",
     )
     if not decision.allowed:
         return SMSResult(
@@ -562,6 +565,7 @@ def send_test_sms(tenant, *, actor=None) -> SMSResult:
         status="sent" if result.ok else "failed",
         scope="" if result.ok else "provider_error",
         provider=result.provider or "own_provider",
+        subject="SMS test",
     )
     if result.ok:
         return SMSResult(ok=True, message=f"Test SMS sent to {phone}.", code="sent")

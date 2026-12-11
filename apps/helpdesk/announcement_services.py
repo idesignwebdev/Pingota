@@ -250,6 +250,7 @@ def _process_sms(row) -> tuple[bool, str]:
         isp=None,
         classification="critical" if announcement.severity == "critical" else "bulk",
         via_own_provider=False,
+        subject=announcement.title,
     )
     if not decision.allowed:
         return False, f"Held by the notification budget ({decision.scope})."

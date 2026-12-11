@@ -238,6 +238,9 @@ class PlatformAnnouncementTests(TestCase):
         delivery = AnnouncementDelivery.objects.get(announcement=item, channel="email")
         self.assertEqual(delivery.status, "sent")
         self.assertEqual(delivery.recipient, "owner-alpha@example.com")
+        # The mailer receives the announcement title as its subject, which is
+        # what lands in the notification log's subject column.
+        self.assertEqual(send.call_args.args[0], "[Pingota] Platform notice")
         self.assertTrue(PlatformAuditLog.objects.filter(action="announcement.publish").exists())
 
     @override_settings(NOTIFICATION_LIMITS_ENABLED=True, NOTIFICATION_ISP_DAILY_LIMIT=200)

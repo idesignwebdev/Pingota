@@ -92,6 +92,11 @@ class EmailBudgetTests(BudgetTestCase):
                 )
             )
         self.assertEqual(notifications.budget_snapshot(isp)["isp_used"], 0)
+        # Sent rows keep the subject so the recent list can label them.
+        subjects = list(
+            NotificationLog.objects.filter(channel="email", status="sent").values_list("subject", flat=True)
+        )
+        self.assertEqual(subjects, ["Notice", "Notice", "Notice"])
         # The ISP's own traffic still has its full daily cap afterwards.
         self.assertTrue(self.send(isp, "a@example.com"))
         self.assertTrue(self.send(isp, "b@example.com"))
@@ -127,6 +132,7 @@ class EmailBudgetTests(BudgetTestCase):
         # Password resets are platform-forced mail: logged in the platform
         # bucket, not charged to (or logged against) either ISP.
         self.assertIsNone(blocked.isp)
+        self.assertTrue(blocked.subject.startswith("Reset your"))
 
     @override_settings(NOTIFICATION_GLOBAL_HOURLY_LIMIT=1, NOTIFICATION_ISP_DAILY_LIMIT=50)
     def test_global_hourly_cap(self):

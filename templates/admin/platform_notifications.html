@@ -51,7 +51,7 @@
   <h2 style="font-size:1.3rem; margin:0 0 12px">Recently held</h2>
   <div class="data-card card" style="padding:0">
     <table>
-      <thead><tr><th>Time</th><th>ISP</th><th>Channel</th><th>Class</th><th>Reason</th><th>Recipient</th></tr></thead>
+      <thead><tr><th>Time</th><th>ISP</th><th>Channel</th><th>Class</th><th>Subject</th><th>Reason</th><th>Recipient</th></tr></thead>
       <tbody>
         {% for row in recent_blocked %}
           <tr>
@@ -59,11 +59,12 @@
             <td>{{ row.isp.name|default:"Platform" }}</td>
             <td>{{ row.get_channel_display }}</td>
             <td>{{ row.get_classification_display }}</td>
+            <td class="small">{{ row.subject|truncatechars:48|default:"—" }}</td>
             <td class="small">{{ row.scope }}{% if row.reason %} · {{ row.reason }}{% endif %}</td>
             <td class="mono small">{{ row.recipient_hash|truncatechars:10|default:"—" }}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="6" class="small muted">Nothing has been held.</td></tr>
+          <tr><td colspan="7" class="small muted">Nothing has been held.</td></tr>
         {% endfor %}
       </tbody>
     </table>

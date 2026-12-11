@@ -524,6 +524,8 @@ class NotificationLog(UUIDModel):
     """One row per budget decision side effect: a send, a block, or a warning.
 
     Only the recipient hash is stored — never the address, phone, or body.
+    The (system-generated) subject is kept so the recent list can say which
+    message each row was.
     """
 
     CHANNELS = [("email", "Email"), ("sms", "SMS")]
@@ -543,6 +545,7 @@ class NotificationLog(UUIDModel):
     recipient_hash = models.CharField(max_length=64, db_index=True)
     status = models.CharField(max_length=12, choices=STATUSES, default="sent", db_index=True)
     scope = models.CharField(max_length=40, blank=True, db_index=True)
+    subject = models.CharField(max_length=200, blank=True)
     reason = models.CharField(max_length=200, blank=True)
     provider = models.CharField(max_length=40, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

@@ -127,6 +127,7 @@ def send_email(
     # the per-recipient and global caps only, never the ISP's daily budget.
     # The isp below stays attached for logging/visibility in the ISP panel.
     budget_isp = None if force_platform else isp
+    log_subject = (context or {}).get("subject", "") if isinstance(context, dict) else ""
     allowed = []
     for address in recipients:
         if unhealthy:
@@ -139,6 +140,7 @@ def send_email(
                 scope="provider_unhealthy",
                 reason="own email provider is unhealthy; mail held",
                 provider="own_provider",
+                subject=log_subject,
             )
             continue
         decision = notifications.reserve(
@@ -147,6 +149,7 @@ def send_email(
             isp=budget_isp,
             classification=classification,
             via_own_provider=snapshot is not None,
+            subject=log_subject,
         )
         if decision.allowed:
             allowed.append(address)
@@ -191,6 +194,7 @@ def send_raw(
                 scope="provider_unhealthy",
                 reason="own email provider is unhealthy; mail held",
                 provider="own_provider",
+                subject=subject,
             )
             continue
         decision = notifications.reserve(
@@ -199,6 +203,7 @@ def send_raw(
             isp=budget_isp,
             classification=classification,
             via_own_provider=snapshot is not None,
+            subject=subject,
         )
         if decision.allowed:
             allowed.append(address)
@@ -264,6 +269,7 @@ def _send(subject: str, text: str, html: str | None, recipients: list[str], *, s
                     scope="",
                     reason="",
                     provider=provider_label,
+                    subject=subject,
                 )
             from core.email_providers import mark_success
 
@@ -280,6 +286,7 @@ def _send(subject: str, text: str, html: str | None, recipients: list[str], *, s
                 scope="provider_error",
                 reason=error,
                 provider=provider_label,
+                subject=subject,
             )
         from core.email_providers import mark_unhealthy
 
@@ -311,6 +318,7 @@ def _send(subject: str, text: str, html: str | None, recipients: list[str], *, s
                 scope="",
                 reason="",
                 provider="platform",
+                subject=subject,
             )
         log.info("email sent: %s -> %s", subject, ", ".join(recipients))
     else:

@@ -166,6 +166,7 @@ def _send_through_config(request, config, *, subject, body, classification="crit
         isp=config.isp,
         classification=classification,
         via_own_provider=True,
+        subject=subject,
     )
     if not decision.allowed:
         return False, "This email was not sent because today's notification limit has been reached. It resets after midnight (Africa/Nairobi)."
@@ -179,6 +180,7 @@ def _send_through_config(request, config, *, subject, body, classification="crit
         scope="" if ok else "provider_error",
         reason="" if ok else error,
         provider=f"isp_{config.provider}",
+        subject=subject,
     )
     if ok:
         email_providers.mark_success(str(config.pk))

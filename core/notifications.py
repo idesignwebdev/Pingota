@@ -253,6 +253,7 @@ def record_log(
     scope: str = "",
     reason: str = "",
     provider: str = "",
+    subject: str = "",
 ) -> None:
     """Write one NotificationLog row. Never raises into the send path."""
     try:
@@ -265,6 +266,7 @@ def record_log(
             recipient_hash=recipient_hash(recipient, channel) if recipient else "",
             status=status,
             scope=scope[:40],
+            subject=" ".join(str(subject or "").split())[:200],
             reason=reason[:200],
             provider=provider[:40],
         )
@@ -308,6 +310,7 @@ def _warn_operator(isp, kind: str, used: int, limit: int) -> None:
         scope=scope,
         reason=f"used={used} limit={limit}",
         provider="platform",
+        subject=subject,
     )
     try:
         from core import mailer
@@ -343,6 +346,7 @@ def reserve(
     isp=None,
     classification: str = NORMAL,
     via_own_provider: bool = False,
+    subject: str = "",
 ) -> Decision:
     """Atomically spend one unit of budget for this send, or block it.
 
@@ -378,6 +382,7 @@ def reserve(
             scope=scope,
             reason=reason,
             provider="own_provider" if via_own_provider else "platform",
+            subject=subject,
         )
         log.warning(
             "notification blocked scope=%s channel=%s class=%s isp=%s recipient_hash=%s reason=%s",
