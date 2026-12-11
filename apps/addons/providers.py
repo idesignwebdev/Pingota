@@ -315,10 +315,17 @@ class ZetatelProvider(SMSProvider):
             )
         payload_body = body if isinstance(body, dict) else {}
         nested = payload_body.get("response") if isinstance(payload_body.get("response"), dict) else {}
+        # A submission can be accepted yet reach nobody: Zettatel lists
+        # numbers it refused in invalidMobile, and a failure status must
+        # never pass just because its code field says 200.
+        if payload_body.get("invalidMobile") or nested.get("invalidMobile"):
+            return ProviderSendResult(
+                ok=False, error="Zettatel rejected the phone number as invalid.", provider=self.name
+            )
         status = str(payload_body.get("status") or nested.get("status") or "").lower()
         code = str(payload_body.get("statusCode") or nested.get("code") or "")
-        if status not in {"success", "ok"} and code != "200":
-            reason = payload_body.get("reason") or nested.get("msg") or "Zettatel rejected the message."
+        reason = payload_body.get("reason") or nested.get("msg") or "Zettatel rejected the message."
+        if (status and status not in {"success", "ok"}) or (code and code != "200") or (not status and not code):
             return ProviderSendResult(ok=False, error=str(reason)[:300], provider=self.name)
         message_id = (
             payload_body.get("transactionId")
@@ -329,6 +336,57 @@ class ZetatelProvider(SMSProvider):
         return ProviderSendResult(
             ok=True, message="SMS accepted by Zettatel.", message_id=str(message_id), provider=self.name
         )
+
+    def delivery_report(self, transaction_id: str, from_date, to_date) -> tuple[str, str]:
+        """MIS lookup by transaction ID: ("delivered"|"failed"|"pending"|"unknown", cause).
+
+        A send response only means Zettatel accepted the submission; the
+        handset outcome arrives here, sometimes as a failure.
+        """
+        if not self.config or not self.config.username or not self.config.get_api_key() or not transaction_id:
+            return "unknown", ""
+        key = self.config.get_api_key()
+        payload = {
+            "userid": self.config.username,
+            "apikey": key,
+            "uuid": transaction_id,
+            "fromdate": from_date.isoformat(),
+            "todate": to_date.isoformat(),
+            "output": "json",
+        }
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(
+                    "https://portal.zettatel.com/SMSApi/reports/status",
+                    data=payload,
+                    headers={"apikey": key, "Accept": "application/json"},
+                )
+            body = resp.json() if resp.content else {}
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("Zettatel delivery report failed: %s", exc)
+            return "unknown", ""
+        if resp.status_code >= 400 or not isinstance(body, dict):
+            return "unknown", ""
+        report = body.get("response") if isinstance(body.get("response"), dict) else {}
+        entries = report.get("report_statusList") or []
+        chosen = {}
+        for entry in entries:
+            inner = entry.get("status") if isinstance(entry, dict) else None
+            if not isinstance(inner, dict):
+                continue
+            if str(inner.get("uuId") or "") == str(transaction_id):
+                chosen = inner
+                break
+            chosen = chosen or inner
+        raw = str(chosen.get("Status") or chosen.get("status") or "").strip().upper()
+        cause = str(chosen.get("Cause") or chosen.get("cause") or "")[:300]
+        if raw == "DELIVERED":
+            return "delivered", cause
+        if raw in {"FAILED", "FAILURE", "EXPIRED", "REJECTED", "UNDELIVERABLE"}:
+            return "failed", cause or "Delivery failed."
+        if raw:
+            return "pending", cause
+        return "unknown", cause
 
 
 class WebhookSMSProvider(SMSProvider):

@@ -24,8 +24,8 @@ from apps.addons.models import (
     Wallet,
     WalletTransaction,
 )
-from apps.addons.providers import provider_for
-from core.times import start_of_day
+from apps.addons.providers import ZetatelProvider, provider_for
+from core.times import start_of_day, to_display
 
 log = logging.getLogger(__name__)
 
@@ -504,6 +504,47 @@ def drain_sms_queue(limit: int = 20) -> int:
         except Exception:  # noqa: BLE001
             log.exception("SMS outbox row %s crashed", log_id)
     return done
+
+
+def reconcile_sms_deliveries(limit: int = 20) -> int:
+    """Check handset delivery for Zettatel submissions still marked sent.
+
+    Zettatel's send response means accepted, not delivered: its MIS report
+    can later say FAILED with a cause. Own-provider sends carry no wallet
+    debit to undo, so this only records the verdict where the panel shows it.
+    """
+    now = timezone.now()
+    rows = list(
+        SMSLog.objects.filter(
+            status="sent",
+            mode="own_provider",
+            provider="zetatel",
+            provider_message_id__gt="",
+            delivery_status__in=["", "pending"],
+            sent_at__isnull=False,
+            sent_at__lte=now - timedelta(seconds=45),
+            sent_at__gte=now - timedelta(hours=48),
+        ).order_by("sent_at")[:limit]
+    )
+    checked = 0
+    for row in rows:
+        config = SMSProviderConfig.objects.filter(isp=row.isp, provider="zetatel").first()
+        if config is None or not config.username or not config.get_api_key():
+            continue
+        sent_day = to_display(row.sent_at).date()
+        state, cause = ZetatelProvider(config).delivery_report(
+            row.provider_message_id,
+            sent_day - timedelta(days=1),
+            sent_day + timedelta(days=1),
+        )
+        updates = {"delivery_checked_at": now}
+        if state in {"delivered", "failed", "pending"}:
+            updates["delivery_status"] = state
+        if state == "failed":
+            updates["error"] = (cause or "Delivery failed.")[:1000]
+        SMSLog.objects.filter(pk=row.pk).update(**updates)
+        checked += 1
+    return checked
 
 
 def send_test_sms(tenant, *, actor=None) -> SMSResult:

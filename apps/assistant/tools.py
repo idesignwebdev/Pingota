@@ -386,7 +386,8 @@ def _sms_history(isp, args: dict, user=None) -> dict:
         sent.append(
             {
                 "purpose": log_row.purpose,
-                "status": log_row.status,
+                "status": "failed" if log_row.delivery_status == "failed" else log_row.status,
+                "delivery_status": log_row.delivery_status or "unknown",
                 "parts": log_row.parts,
                 "cost": str(log_row.cost),
                 "currency": isp.currency,
@@ -394,7 +395,9 @@ def _sms_history(isp, args: dict, user=None) -> dict:
                 "provider": log_row.provider or "",
                 "created_at": _at(log_row.created_at),
                 "sent_at": _at(log_row.sent_at),
-                "error": redact_text(log_row.error or "", max_length=140) if log_row.status in {"failed", "refunded"} else "",
+                "error": redact_text(log_row.error or "", max_length=140)
+                if log_row.status in {"failed", "refunded"} or log_row.delivery_status == "failed"
+                else "",
             }
         )
     result["recent_sms"] = sent

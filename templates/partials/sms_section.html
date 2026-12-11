@@ -242,7 +242,8 @@
               <td class="mono">{{ row.to }}</td>
               <td>{{ row.purpose }}</td>
               <td>
-                {% if row.status == "sent" %}<span class="badge badge--ok">Sent</span>
+                {% if row.status == "sent" and row.delivery_status == "failed" %}<span class="badge badge--danger">Failed</span>{% if row.error %}<div class="muted">{{ row.error|truncatechars:70 }}</div>{% endif %}
+                {% elif row.status == "sent" %}<span class="badge badge--ok">Sent</span>
                 {% elif row.status == "failed" %}<span class="badge badge--danger">Failed{% if row.refunded_at %} · refunded{% endif %}</span>
                 {% elif row.status == "sending" %}<span class="badge badge--warn">Sending</span>
                 {% else %}<span class="badge badge--off">{{ row.get_status_display }}</span>{% endif %}

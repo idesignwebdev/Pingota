@@ -23,10 +23,10 @@
             <td class="small">{{ log.purpose }}</td>
             <td>{{ log.parts }}</td>
             <td class="num">KES {{ log.cost|floatformat:2 }}</td>
-            <td>{% if log.status == "sent" %}<span class="badge badge--ok">Sent</span>{% elif log.status == "failed" %}<span class="badge badge--danger">Failed</span>{% elif log.status == "refunded" %}<span class="badge badge--info">Refunded</span>{% else %}<span class="badge badge--warn">{{ log.get_status_display }}</span>{% endif %}</td>
+            <td>{% if log.status == "sent" and log.delivery_status == "failed" %}<span class="badge badge--danger">Failed</span>{% elif log.status == "sent" %}<span class="badge badge--ok">Sent</span>{% elif log.status == "failed" %}<span class="badge badge--danger">Failed</span>{% elif log.status == "refunded" %}<span class="badge badge--info">Refunded</span>{% else %}<span class="badge badge--warn">{{ log.get_status_display }}</span>{% endif %}</td>
             <td class="small">{{ log.created_at|date:"d M H:i" }}</td>
             <td>
-              {% if log.status == "failed" and platform_role in "owner finance" %}
+              {% if platform_role in "owner finance" and log.status == "failed" or platform_role in "owner finance" and log.delivery_status == "failed" %}
               <form method="post" action="{% url 'platform:sms_log_retry' log.id %}" data-confirm="Queue this SMS to {{ log.to }} again? It will be charged as a new send.">
                 {% csrf_token %}<button class="btn btn--quiet btn--sm" type="submit">Retry send</button>
               </form>

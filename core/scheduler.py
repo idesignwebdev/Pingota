@@ -127,6 +127,12 @@ def tick() -> dict:
     except Exception:  # noqa: BLE001
         log.exception("SMS outbox drain failed")
     try:
+        from apps.addons.services import reconcile_sms_deliveries
+
+        result["sms_delivery_checked"] = reconcile_sms_deliveries(limit=20)
+    except Exception:  # noqa: BLE001
+        log.exception("SMS delivery reconciliation failed")
+    try:
         from apps.helpdesk.announcement_services import drain_deliveries
 
         drain_deliveries(limit=20)
@@ -231,6 +237,12 @@ def start() -> None:
                     drain_sms_queue(limit=20)
                 except Exception:  # noqa: BLE001
                     log.exception("SMS outbox drain failed")
+                try:
+                    from apps.addons.services import reconcile_sms_deliveries
+
+                    reconcile_sms_deliveries(limit=20)
+                except Exception:  # noqa: BLE001
+                    log.exception("SMS delivery reconciliation failed")
                 try:
                     from apps.helpdesk.announcement_services import drain_deliveries
 

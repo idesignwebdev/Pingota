@@ -168,6 +168,10 @@ class SMSLog(UUIDModel):
     parts = models.IntegerField(default=1)
     cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
     status = models.CharField(max_length=12, choices=STATUS, default="queued", db_index=True)
+    # Handset outcome reported later by the provider. Blank until checked;
+    # "sent" alone only ever meant the provider accepted the submission.
+    delivery_status = models.CharField(max_length=12, blank=True, db_index=True)
+    delivery_checked_at = models.DateTimeField(null=True, blank=True)
     mode = models.CharField(max_length=16, default="platform")
     sender_id = models.CharField(max_length=32, blank=True)
     provider = models.CharField(max_length=40, blank=True)

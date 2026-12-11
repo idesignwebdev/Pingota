@@ -27,6 +27,7 @@ from apps.addons.services import (
     message_parts,
     normalise_phone,
     process_sms_log,
+    reconcile_sms_deliveries,
     send_sms,
     settle_topup,
 )
@@ -351,6 +352,82 @@ class OwnProviderAdapterTests(SMSBase):
         result = ZetatelProvider(self._config("zetatel", with_key=False)).send("254712345678", "Hi")
         self.assertFalse(result.ok)
         self.assertIn("missing", result.error)
+
+    def test_zetatel_invalid_mobile_is_not_a_send(self):
+        from apps.addons.providers import ZetatelProvider
+
+        result = self._send(
+            ZetatelProvider(self._config("zetatel")),
+            {
+                "status": "success",
+                "mobile": "",
+                "invalidMobile": "254712345678",
+                "transactionId": "999888",
+                "statusCode": "200",
+                "reason": "success",
+            },
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("invalid", result.error)
+
+    def test_zetatel_failure_status_wins_over_200_code(self):
+        from apps.addons.providers import ZetatelProvider
+
+        result = self._send(
+            ZetatelProvider(self._config("zetatel")),
+            {"status": "failed", "statusCode": "200", "reason": "Sender not approved"},
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("Sender not approved", result.error)
+
+    def test_zetatel_delivery_report_reads_failed_cause(self):
+        import datetime as _dt
+
+        from apps.addons.providers import ZetatelProvider
+
+        _FakeClient.response = _FakeResponse(
+            {
+                "response": {
+                    "status": "success",
+                    "code": "200",
+                    "report_statusList": [
+                        {"status": {"uuId": "txn-1", "Status": "FAILED", "Cause": "Unknown User"}}
+                    ],
+                }
+            }
+        )
+        _FakeClient.calls = []
+        with patch("apps.addons.providers.httpx.Client", _FakeClient):
+            state, cause = ZetatelProvider(self._config("zetatel")).delivery_report(
+                "txn-1", _dt.date(2026, 12, 10), _dt.date(2026, 12, 12)
+            )
+        self.assertEqual(state, "failed")
+        self.assertEqual(cause, "Unknown User")
+        _method, url, _kwargs = _FakeClient.calls[0]
+        self.assertIn("/SMSApi/reports/status", url)
+
+    def test_reconcile_marks_undelivered_sms_failed_on_the_page(self):
+        self._config("zetatel")
+        row = SMSLog.objects.create(
+            isp=self.isp,
+            to="254712345678",
+            purpose="voucher_resend",
+            body="Your voucher code is TEST1.",
+            status="sent",
+            mode="own_provider",
+            provider="zetatel",
+            provider_message_id="txn-undelivered",
+            sent_at=timezone.now() - timedelta(minutes=5),
+        )
+        with patch("apps.addons.services.ZetatelProvider") as provider_cls:
+            provider_cls.return_value.delivery_report.return_value = ("failed", "Sender not approved")
+            self.assertEqual(reconcile_sms_deliveries(), 1)
+        row.refresh_from_db()
+        self.assertEqual(row.delivery_status, "failed")
+        self.assertEqual(row.error, "Sender not approved")
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("panel:notifications_home"))
+        self.assertContains(resp, "Sender not approved")
 
     def test_provider_for_dispatches_each_configured_provider(self):
         from apps.addons.providers import (
