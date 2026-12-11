@@ -96,6 +96,25 @@ class RouterManagementTests(TestCase):
             self.assertEqual(act.attempts, 2)
             self.assertIn("Kicked 3", act.result_message)
 
+    def test_permission_trap_names_the_cause_and_the_fix(self):
+        with patch("apps.network.mikrotik.reboot_router") as mock_reboot:
+            mock_reboot.side_effect = mikrotik.RouterError("not enough permissions (9)")
+            act = dispatch_router_action(
+                self.isp, self.router_a, self.owner, "reboot", background=False
+            )
+        self.assertEqual(act.status, "failed")
+        self.assertIn("not allowed", act.result_message)
+        self.assertIn("user/group/set", act.result_message)
+        self.assertNotIn("permissions (9)", act.result_message)
+
+    def test_api_policy_allows_reboot_and_updates(self):
+        from apps.network.onboarding import API_POLICY
+
+        policies = API_POLICY.split(",")
+        self.assertIn("reboot", policies)
+        self.assertIn("write", policies)
+        self.assertNotIn("!reboot", policies)
+
     def test_reboot_connection_drop_counts_as_success(self):
         class FakeConnection:
             def __enter__(self):

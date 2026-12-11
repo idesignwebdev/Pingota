@@ -30,8 +30,11 @@ from django.utils import timezone
 from apps.network.models import TUNNEL_SUBNET
 
 #: RouterOS policy list for the API user: enough to manage hotspot users and
-#: address lists, nothing that lets it rebuild or reboot the router.
-API_POLICY = "read,write,api,test,!ftp,!reboot,!password,!policy,!sensitive,!romon"
+#: address lists, reboot the router and install RouterOS updates. No ftp,
+#: password, policy, sensitive or romon access, so the account cannot widen its
+#: own permissions or read stored secrets. RouterOS requires the `reboot`
+#: policy for /system/reboot and /system/package/update.
+API_POLICY = "read,write,api,test,reboot,!ftp,!password,!policy,!sensitive,!romon"
 
 
 def new_x25519() -> tuple[str, str]:

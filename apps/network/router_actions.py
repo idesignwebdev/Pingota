@@ -8,6 +8,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from apps.network import mikrotik
+from apps.network.onboarding import API_POLICY
 from apps.tenants.models import AuditLog, RouterAction
 from core.security import get_client_ip
 
@@ -79,6 +80,19 @@ def _run_action_once(action_obj: RouterAction) -> mikrotik.RouterResult:
     raise ValueError(f"Unknown router action: {act}")
 
 
+def plain_action_error(exc: Exception) -> str:
+    """Turn a router trap into a sentence that names the cause and the fix."""
+    text = str(exc or "").strip()
+    if "not enough permissions" in text.lower():
+        return (
+            "RouterOS refused the command: the router's API user is not allowed to "
+            "run it. On the router run "
+            f'/user/group/set [find name="pingota"] policy="{API_POLICY}" '
+            "and then run this action again."
+        )
+    return text
+
+
 def execute_router_action(action_id) -> RouterAction:
     """Execute a RouterAction, retrying once on RouterUnreachable (timeout)."""
     action_obj = RouterAction.objects.select_related("router", "isp", "actor").get(pk=action_id)
@@ -116,7 +130,7 @@ def execute_router_action(action_id) -> RouterAction:
             break
 
     action_obj.status = "failed"
-    action_obj.result_message = str(last_exc or "Action failed")[:400]
+    action_obj.result_message = plain_action_error(last_exc or Exception("Action failed"))[:400]
     action_obj.finished_at = timezone.now()
     action_obj.save(update_fields=["status", "attempts", "result_message", "finished_at"])
     return action_obj
