@@ -5,7 +5,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -240,8 +240,11 @@ class PlatformAnnouncementTests(TestCase):
         self.assertEqual(delivery.recipient, "owner-alpha@example.com")
         self.assertTrue(PlatformAuditLog.objects.filter(action="announcement.publish").exists())
 
+    @override_settings(NOTIFICATION_LIMITS_ENABLED=True, NOTIFICATION_ISP_DAILY_LIMIT=200)
     def test_sms_allowed_for_any_severity_and_sends_once_without_wallet(self):
         from apps.addons.models import SMSLog
+
+        from core import notifications
 
         with mock.patch("apps.helpdesk.announcement_services.platform_send_sms", return_value=(True, "sent")) as sms:
             self.client.post(
@@ -254,6 +257,8 @@ class PlatformAnnouncementTests(TestCase):
             self.assertEqual(sms.call_count, 1)
         self.assertEqual(AnnouncementDelivery.objects.get(announcement=item, channel="sms").status, "sent")
         self.assertFalse(SMSLog.objects.filter(isp=self.alpha).exists())
+        # Platform announcement traffic (email + SMS) is not charged to the ISP.
+        self.assertEqual(notifications.budget_snapshot(self.alpha)["isp_used"], 0)
 
     def test_scheduled_announcement_delivers_when_its_window_opens(self):
         starts = (timezone.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")

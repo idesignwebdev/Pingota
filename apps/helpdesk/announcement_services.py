@@ -241,10 +241,13 @@ def _process_sms(row) -> tuple[bool, str]:
     from core import notifications
 
     announcement = row.announcement
+    # Platform announcements are platform traffic (sent at platform cost):
+    # they take the per-recipient anti-flood cap only, never the ISP's own
+    # daily budget — the matching email path does the same via force_platform.
     decision = notifications.reserve(
         channel="sms",
         recipient=row.recipient,
-        isp=row.isp,
+        isp=None,
         classification="critical" if announcement.severity == "critical" else "bulk",
         via_own_provider=False,
     )

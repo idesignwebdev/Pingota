@@ -122,6 +122,11 @@ def send_email(
     from core import notifications
 
     snapshot, unhealthy = _own_provider_snapshot(isp, force_platform=force_platform)
+    # Platform-forced mail (announcements, support, signup, receipts, alerts
+    # Pingota sends in its own right) is platform traffic: it counts against
+    # the per-recipient and global caps only, never the ISP's daily budget.
+    # The isp below stays attached for logging/visibility in the ISP panel.
+    budget_isp = None if force_platform else isp
     allowed = []
     for address in recipients:
         if unhealthy:
@@ -139,7 +144,7 @@ def send_email(
         decision = notifications.reserve(
             channel="email",
             recipient=address,
-            isp=isp,
+            isp=budget_isp,
             classification=classification,
             via_own_provider=snapshot is not None,
         )
@@ -172,6 +177,8 @@ def send_raw(
     from core import notifications
 
     snapshot, unhealthy = _own_provider_snapshot(isp, force_platform=force_platform)
+    # See send_email: platform-forced mail is not charged to the ISP budget.
+    budget_isp = None if force_platform else isp
     allowed = []
     for address in recipients:
         if unhealthy:
@@ -189,7 +196,7 @@ def send_raw(
         decision = notifications.reserve(
             channel="email",
             recipient=address,
-            isp=isp,
+            isp=budget_isp,
             classification=classification,
             via_own_provider=snapshot is not None,
         )

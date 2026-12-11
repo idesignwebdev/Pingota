@@ -69,6 +69,15 @@ operator) skips the per-ISP daily cap but not recipient/global. **Normal**
 (receipts, welcome, support mail) obeys all limits. **Bulk** (announcements —
 no bulk sender exists yet) is held once usage reaches the holdback percent.
 
+Platform-forced mail (`force_platform=True` in `core.mailer`: announcements,
+support mail, signup/welcome, hosting receipts, router up/down notices and
+low-balance warnings) is platform traffic. It counts against the per-recipient
+and global hourly caps only — never the per-ISP daily cap — while its log rows
+stay attributed to the ISP so the panel recent list still shows it. Platform
+announcement SMS takes the same categorisation. The per-ISP daily cap covers
+traffic the ISP itself triggers (customer payment confirmations, voucher
+resends, portal-chat SMS fallback, the opt-in support-reply SMS notice).
+
 Counters are atomic cache increments (`cache.add`/`incr`, in-process fallback
 like `core/security.py`). Day keys use the Africa/Nairobi date and expire just
 past midnight Nairobi time. Blocked sends are logged (`NotificationLog`:

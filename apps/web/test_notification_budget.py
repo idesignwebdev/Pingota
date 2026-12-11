@@ -61,7 +61,8 @@ class BudgetTestCase(TestCase):
         self.addCleanup(cache.clear)
 
     def send(self, isp, address, classification="normal"):
-        return mailer.send_raw("Update", "Body", address, isp=isp, classification=classification, force_platform=True)
+        # ISP-triggered traffic (not platform-forced): charged to the ISP budget.
+        return mailer.send_raw("Update", "Body", address, isp=isp, classification=classification)
 
 
 @override_settings(**EMAIL_ON)
@@ -80,6 +81,21 @@ class EmailBudgetTests(BudgetTestCase):
         self.assertNotIn("c@example.com", blocked.recipient_hash)
         sent = NotificationLog.objects.filter(status="sent", isp=isp)
         self.assertEqual(sent.count(), 2)
+
+    def test_force_platform_mail_is_not_charged_to_isp_daily_cap(self):
+        isp = make_isp()
+        for index in range(3):
+            self.assertTrue(
+                mailer.send_raw(
+                    "Notice", "Body", f"n{index}@example.com",
+                    isp=isp, classification="normal", force_platform=True,
+                )
+            )
+        self.assertEqual(notifications.budget_snapshot(isp)["isp_used"], 0)
+        # The ISP's own traffic still has its full daily cap afterwards.
+        self.assertTrue(self.send(isp, "a@example.com"))
+        self.assertTrue(self.send(isp, "b@example.com"))
+        self.assertFalse(self.send(isp, "c@example.com"))
 
     def test_one_isp_exhausting_cap_never_affects_another(self):
         alpha = make_isp("alpha-fibre")
@@ -108,7 +124,9 @@ class EmailBudgetTests(BudgetTestCase):
         self.assertEqual(len(mail.outbox), 1)
         blocked = NotificationLog.objects.filter(scope="recipient_daily").first()
         self.assertIsNotNone(blocked)
-        self.assertEqual(blocked.isp, beta)
+        # Password resets are platform-forced mail: logged in the platform
+        # bucket, not charged to (or logged against) either ISP.
+        self.assertIsNone(blocked.isp)
 
     @override_settings(NOTIFICATION_GLOBAL_HOURLY_LIMIT=1, NOTIFICATION_ISP_DAILY_LIMIT=50)
     def test_global_hourly_cap(self):
