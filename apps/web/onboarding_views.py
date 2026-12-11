@@ -17,6 +17,7 @@ from apps.network.models import SessionEvent
 from apps.tenants.models import AuditLog, Router, RouterAction
 from apps.web.admin_views import current_isp, router_manager_required, visible_routers
 from core.security import rate_limit
+from core.times import format_display
 
 log = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ def router_detail(request, router_id):
             "script_error": script_error,
             "tunnel_host": settings.ROUTER_TUNNEL_HOST,
             "tunnel_port": settings.ROUTER_TUNNEL_PORT,
+            "last_seen_display": format_display(router.last_seen_at) if router.last_seen_at else "Never",
             "events": SessionEvent.objects.filter(router=router)[:10],
             "recent_actions": RouterAction.objects.filter(router=router)[:10],
             "audit_logs": AuditLog.objects.filter(router=router)[:10],

@@ -158,6 +158,53 @@ class RouterManagementTests(TestCase):
         self.assertFalse(data["ok"])
         self.assertIn("could not be found", data["error"])
 
+    def test_detail_page_posts_to_the_form_url_not_the_shadowed_property(self):
+        """A hidden <input name="action"> shadows form.action, so the JS must not use it."""
+        self.client.force_login(self.tech)
+        resp = self.client.get(reverse("panel:router_detail", args=[self.router_a.id]))
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode()
+        self.assertNotIn("fetch(form.action", body)
+        self.assertIn("form.getAttribute('action')", body)
+
+    def test_connection_test_answers_inline_without_a_reload(self):
+        self.client.force_login(self.tech)
+        with patch("apps.network.mikrotik.health", return_value=mikrotik.RouterResult(ok=True, message="Juja")):
+            resp = self.client.post(
+                reverse("panel:test_router", args=[self.router_a.id]),
+                {},
+                HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["label"], "Online")
+        self.assertIn("Connected to Juja", data["message"])
+        self.client.force_login(self.tech)
+        # The redirect still works for a browser without JavaScript.
+        with patch("apps.network.mikrotik.health", return_value=mikrotik.RouterResult(ok=True, message="Juja")):
+            plain = self.client.post(reverse("panel:test_router", args=[self.router_a.id]), {"next": reverse("panel:network")})
+        self.assertEqual(plain.status_code, 302)
+
+    def test_connection_test_timeout_is_reported_plainly(self):
+        self.client.force_login(self.tech)
+        with patch(
+            "apps.network.mikrotik.health",
+            side_effect=mikrotik.RouterUnreachable("10.70.0.2:8728 unreachable (timed out)"),
+        ):
+            resp = self.client.post(
+                reverse("panel:test_router", args=[self.router_a.id]),
+                {},
+                HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["label"], "Last check failed")
+        self.assertIn("within 15 seconds", data["message"])
+        self.router_a.refresh_from_db()
+        self.assertEqual(self.router_a.last_status, "No answer from the API on port 8728")
+
     def test_suspended_router_blocks_portal_with_notice(self):
         self.router_a.is_suspended = True
         self.router_a.maintenance_notice = "Upgrading fiber uplink"

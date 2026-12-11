@@ -26,33 +26,36 @@
 <div class="grid-lead">
   <div class="card card--span">
     {% if router.status == "connected" and router.hotspot_ok %}
-      {% if router.health_state == "online" %}
+      <div id="health-lead-online" style="display:{% if router.health_state == 'online' %}block{% else %}none{% endif %}">
         <h3 style="margin-bottom:4px">Connected</h3>
         <p class="small">
           This router is installed and reporting normally. The onboarding script is hidden now that credentials are active on the router.
         </p>
-      {% else %}
+      </div>
+      <div id="health-lead-offline" style="display:{% if router.health_state == 'online' %}none{% else %}block{% endif %}">
         <p class="small">
           This router was previously installed{% if router.installed_at %} ({{ router.installed_at|date:"d M Y, H:i" }}){% endif %},
           but the last health check did not succeed. Verify the router is powered on and can reach the tunnel, or regenerate credentials to reinstall.
         </p>
-      {% endif %}
+      </div>
 
       <dl class="kv" style="margin-top:16px">
-        <dt>Status</dt><dd><span class="badge {{ router.health_badge_class }}">{{ router.health_label }}</span></dd>
+        <dt>Status</dt><dd><span class="badge {{ router.health_badge_class }}" id="health-badge">{{ router.health_label }}</span></dd>
+        <dt>Last seen</dt><dd class="mono" id="health-seen">{{ last_seen_display }}</dd>
         {% if router.routeros_version %}<dt>RouterOS</dt><dd class="mono">{{ router.routeros_version }}</dd>{% endif %}
         {% if router.board_name %}<dt>Board</dt><dd class="mono">{{ router.board_name }}</dd>{% endif %}
         {% if router.installed_at %}<dt>Installed</dt><dd>{{ router.installed_at|date:"d M Y, H:i" }}</dd>{% endif %}
       </dl>
 
       <div class="row" style="gap:8px; margin-top:20px; flex-wrap:wrap">
-        <form method="post" action="{% url 'panel:test_router' router.id %}" data-busy="Testing connection">
+        <form method="post" action="{% url 'panel:test_router' router.id %}" class="js-test-router" data-ajax>
           {% csrf_token %}
           <input type="hidden" name="next" value="{% url 'panel:router_detail' router.id %}">
           <button class="btn btn--primary btn--sm" type="submit">Test connection</button>
         </form>
         <a class="btn btn--secondary btn--sm" href="{% url 'panel:network' %}">All routers / Add another</a>
       </div>
+      <div id="test-result" class="alert" role="status" style="display:none; margin-top:12px"></div>
     {% else %}
       <h3 style="margin-bottom:4px">Step 1: Copy this into the router</h3>
       <p class="small">
@@ -475,6 +478,83 @@
       step();
     }
 
+    var testResult = document.getElementById('test-result');
+    function showTest(kind, message) {
+      if (!testResult) return;
+      testResult.style.display = 'block';
+      testResult.className = 'alert alert--' + kind;
+      testResult.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+      testResult.textContent = '';
+      var label = document.createElement('span');
+      label.className = 'alert__label';
+      label.textContent = kind === 'err' ? 'Not connected' : (kind === 'ok' ? 'Connected' : 'Testing');
+      testResult.appendChild(label);
+      testResult.appendChild(document.createTextNode(' ' + message));
+    }
+    function testBusy(btn, busy) {
+      if (!btn) return;
+      btn.disabled = busy;
+      if (busy) {
+        if (!btn.dataset.originalHtml) btn.dataset.originalHtml = btn.innerHTML;
+        btn.textContent = 'Testing...';
+        btn.setAttribute('aria-busy', 'true');
+      } else {
+        btn.removeAttribute('aria-busy');
+        if (btn.dataset.originalHtml) {
+          btn.innerHTML = btn.dataset.originalHtml;
+          delete btn.dataset.originalHtml;
+        }
+      }
+    }
+    document.querySelectorAll('.js-test-router').forEach(function (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var btn = e.submitter || form.querySelector('button[type="submit"]');
+        testBusy(btn, true);
+        showTest('warn', 'Asking the router for its identity.');
+        fetch(form.getAttribute('action'), {
+          method: 'POST',
+          body: new FormData(form),
+          headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+        })
+          .then(function (r) {
+            return r.json().then(
+              function (data) { return { ok: r.ok, status: r.status, data: data }; },
+              function () { return { ok: false, status: r.status, data: {} }; }
+            );
+          })
+          .then(function (res) {
+            var data = res.data || {};
+            var message = data.message;
+            if (!message) {
+              if (res.status === 404) message = 'This router could not be found. Reload the page and try again.';
+              else if (res.status === 403) message = 'You do not have permission to test this router.';
+              else message = 'The router did not answer. Check that it is powered on and connected, then try again.';
+            }
+            showTest(res.ok && data.ok ? 'ok' : 'err', message);
+            var badge = document.getElementById('health-badge');
+            if (badge && data.label) {
+              badge.className = 'badge ' + (data.badge || 'badge--off');
+              badge.textContent = data.label;
+            }
+            var seen = document.getElementById('health-seen');
+            if (seen && data.last_seen) seen.textContent = data.last_seen;
+            var onlineLead = document.getElementById('health-lead-online');
+            var offlineLead = document.getElementById('health-lead-offline');
+            if (onlineLead && offlineLead) {
+              var online = res.ok && data.ok;
+              onlineLead.style.display = online ? 'block' : 'none';
+              offlineLead.style.display = online ? 'none' : 'block';
+            }
+            testBusy(btn, false);
+          })
+          .catch(function () {
+            showTest('err', 'Could not reach Pingota to run the test. Check your connection and try again.');
+            testBusy(btn, false);
+          });
+      });
+    });
+
     document.querySelectorAll('.js-router-action').forEach(function (form) {
       form.addEventListener('submit', function (e) {
         if (form.dataset.confirm && form.dataset.confirmed !== 'true') return;
@@ -482,7 +562,9 @@
         var submitter = e.submitter || form.querySelector('button[type="submit"]');
         setBusy(submitter, true);
         showBox('warn', 'Sending action to router...');
-        fetch(form.action, {
+        // Read the URL from the attribute: the hidden <input name="action"> below
+        // shadows form.action, which yields the element instead of the endpoint.
+        fetch(form.getAttribute('action'), {
           method: 'POST',
           body: new FormData(form),
           headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
@@ -515,7 +597,7 @@
       });
     });
 
-    // Config push/rollback redirect back with ?action=<id>; pick the job up.
+    // A redirect back with ?action=<id> resumes polling that job.
     (function () {
       var id = new URLSearchParams(window.location.search).get('action');
       var template = box && box.getAttribute('data-state-template');

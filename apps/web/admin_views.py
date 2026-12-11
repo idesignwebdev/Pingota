@@ -857,16 +857,43 @@ def revoke_grant_view(request, grant_id):
 def test_router(request, router_id):
     isp = current_isp(request)
     router = get_object_or_404(visible_routers(request), pk=router_id)
+    # A manual test is a diagnosis, so it waits longer than the background
+    # sampler: a cold tunnel handshake can outlast the six-second default.
+    wants_json = request.headers.get("x-requested-with") == "XMLHttpRequest"
     try:
-        result = mikrotik.health(router)
+        result = mikrotik.health(router, timeout=15.0)
         router.last_status = "online"
         router.last_seen_at = timezone.now()
         router.save(update_fields=["last_status", "last_seen_at"])
+        if wants_json:
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "label": router.health_label,
+                    "badge": router.health_badge_class,
+                    "last_seen": format_display(router.last_seen_at),
+                    "message": f"Connected to {result.message}.",
+                }
+            )
         messages.success(request, f"Connected to {result.message}")
     except (mikrotik.RouterError, ValueError) as exc:
         log.warning("router test failed for %s: %s", router.id, exc)
-        router.last_status = str(exc)[:120]
+        # A plain reason, not the socket error, because this is shown on the
+        # network list and the platform health table.
+        router.last_status = f"No answer from the API on port {router.port}"
         router.save(update_fields=["last_status"])
+        if wants_json:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "label": router.health_label,
+                    "badge": router.health_badge_class,
+                    "message": (
+                        f"No answer from {router.host}:{router.port} within 15 seconds. "
+                        "The tunnel may be down or the router is busy."
+                    ),
+                }
+            )
         messages.error(
             request,
             "The router did not answer. Check that it is powered on and connected, then try again.",

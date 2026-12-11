@@ -541,9 +541,9 @@ def online_users(router, timeout: float = 6.0) -> RouterResult:
     return RouterResult(ok=True, message=f"{len(data)} online", data=data)
 
 
-def health(router) -> RouterResult:
+def health(router, timeout: float = 6.0) -> RouterResult:
     """Cheap probe for the monitoring card and the status page."""
-    with RouterConnection(router) as api:
+    with RouterConnection(router, timeout=timeout) as api:
         identity = api.command("/system/identity/print")
         resource = api.command("/system/resource/print")
     info = resource[0] if resource else {}
