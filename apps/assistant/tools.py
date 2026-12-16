@@ -21,31 +21,33 @@ from django.utils import timezone
 
 from apps.addons.models import Addon, SMSLog, SMSTopup, TenantAddon, Wallet, WalletTransaction
 from apps.addons.services import tenant_has_addon
-from apps.assistant.filters import mask_phone, redact_text, scrub
-from apps.assistant.models import AIToolCall
+from apps.assistant.filters import mask_phone, redact_structure, redact_text, scrub
+from apps.assistant.models import AIToolCall, record_guard_event
 from apps.billing.models import Payment, PlanPayment
 from apps.network.models import AccessGrant, Conversation, Customer, Package, SessionEvent, Voucher
 from apps.tenants.models import AuditLog, EmailProviderConfig, Router, RouterAction, SubscriptionPlan
 from core.times import display_label, iso_display, iso_utc, minutes_ago, start_of_day, today_local
 
-TOOL_NAMES = {
-    "get_router_status",
-    "get_recent_payment_status",
-    "get_revenue_summary",
-    "get_sms_balance",
-    "get_recent_errors",
-    "get_network_overview",
-    "get_account_plan",
-    "get_packages",
-    "get_vouchers_summary",
-    "get_live_access",
-    "get_customer_status",
-    "get_sms_history",
-    "get_support_activity",
-    "get_announcements",
-    "get_notification_status",
-    "get_recent_activity",
-}
+TOOL_NAMES = frozenset(
+    {
+        "get_router_status",
+        "get_recent_payment_status",
+        "get_revenue_summary",
+        "get_sms_balance",
+        "get_recent_errors",
+        "get_network_overview",
+        "get_account_plan",
+        "get_packages",
+        "get_vouchers_summary",
+        "get_live_access",
+        "get_customer_status",
+        "get_sms_history",
+        "get_support_activity",
+        "get_announcements",
+        "get_notification_status",
+        "get_recent_activity",
+    }
+)
 
 _NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
 _QUERY_SCHEMA = {
@@ -250,6 +252,54 @@ TOOL_SCHEMAS = [
         "input_schema": _NO_ARGS,
     },
 ]
+
+
+_SCHEMA_BY_NAME = {tool["name"]: tool["input_schema"] for tool in TOOL_SCHEMAS}
+
+
+def validate_tool_args(name: str, args) -> tuple[dict, list[str], list[str]]:
+    """Validate model-supplied arguments against the tool schema.
+
+    Unknown keys (including ``isp_id``) are stripped, never forwarded to the
+    tenant query, and reported so the audit row can flag the attempt.
+    """
+    schema = _SCHEMA_BY_NAME.get(name)
+    if schema is None:
+        return {}, ["unknown_tool"], []
+    if args is None:
+        args = {}
+    if not isinstance(args, dict):
+        return {}, ["invalid_args"], []
+    props = schema.get("properties") or {}
+    errors: list[str] = []
+    ignored: list[str] = []
+    cleaned: dict = {}
+    for required in schema.get("required") or []:
+        if required not in args or args.get(required) in (None, ""):
+            errors.append(f"missing_{required}")
+    for key, value in args.items():
+        if key not in props:
+            ignored.append(str(key)[:40])
+            continue
+        spec = props[key]
+        kind = spec.get("type")
+        if value is None:
+            continue
+        if kind == "string":
+            if not isinstance(value, str):
+                errors.append(f"invalid_{key}")
+                continue
+            cleaned[key] = value.strip()[: int(spec.get("maxLength") or 80)]
+        elif kind == "integer":
+            if not isinstance(value, int) or isinstance(value, bool):
+                errors.append(f"invalid_{key}")
+                continue
+            low = int(spec.get("minimum") or 1)
+            high = int(spec.get("maximum") or 720)
+            cleaned[key] = max(low, min(high, value))
+        else:
+            errors.append(f"unsupported_{key}")
+    return cleaned, errors, ignored
 
 
 def _clean_args(args) -> dict:
@@ -961,14 +1011,72 @@ _RUNNERS = {
 
 
 def run_tool(isp, conversation, name: str, args, *, user=None) -> dict:
-    """Execute one whitelisted read-only tool and write its audit row."""
+    """Execute one whitelisted read-only tool and write its audit row.
+
+    The tenant always comes from the server (``isp``). Tool arguments are
+    validated against the schema; unknown keys are dropped and flagged.
+    """
     if name not in TOOL_NAMES:
+        record_guard_event(
+            isp=isp,
+            user=user,
+            conversation=conversation,
+            direction="tool",
+            decision="blocked",
+            reasons=["unknown_tool"],
+            excerpt=name,
+        )
+        AIToolCall.objects.create(
+            conversation=conversation,
+            isp=isp,
+            user=user if getattr(user, "is_authenticated", False) else None,
+            tool=str(name)[:60],
+            args=scrub(args if isinstance(args, dict) else {}),
+            result_summary="rejected: unknown tool",
+            flagged=True,
+        )
         return {"error": "That tool is not available."}
-    cleaned = _clean_args(args)
+
+    cleaned, errors, ignored = validate_tool_args(name, args)
+    flagged = bool(ignored) or bool(errors)
+    if ignored:
+        record_guard_event(
+            isp=isp,
+            user=user,
+            conversation=conversation,
+            direction="tool",
+            decision="flagged",
+            reasons=["unexpected_args"],
+            excerpt=",".join(ignored),
+        )
+    if errors:
+        record_guard_event(
+            isp=isp,
+            user=user,
+            conversation=conversation,
+            direction="tool",
+            decision="blocked",
+            reasons=errors,
+            excerpt=json.dumps(scrub(args), default=str),
+        )
+        AIToolCall.objects.create(
+            conversation=conversation,
+            isp=isp,
+            user=user if getattr(user, "is_authenticated", False) else None,
+            tool=name,
+            args=scrub(args if isinstance(args, dict) else {}),
+            result_summary="rejected: invalid arguments",
+            flagged=True,
+        )
+        return {"error": "The lookup arguments were not valid. Ask again in plain words."}
     try:
         result = _RUNNERS[name](isp, cleaned, user)
     except Exception as exc:  # noqa: BLE001 - a tool failure must not break the chat
-        result = {"error": f"The lookup failed: {type(exc).__name__}."}
+        import logging
+
+        logging.getLogger(__name__).exception("assistant tool %s failed for tenant %s", name, isp.pk)
+        result = {"error": "That lookup failed. Try again or open a ticket."}
+    result = redact_structure(result)
     AIToolCall.objects.create(
         conversation=conversation,
         isp=isp,
@@ -976,5 +1084,6 @@ def run_tool(isp, conversation, name: str, args, *, user=None) -> dict:
         tool=name,
         args=scrub(cleaned),
         result_summary=json.dumps(scrub(result), default=str)[:500],
+        flagged=flagged,
     )
     return result

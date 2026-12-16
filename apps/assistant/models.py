@@ -80,6 +80,7 @@ class AIToolCall(UUIDModel):
     tool = models.CharField(max_length=60)
     args = models.JSONField(default=dict, blank=True)
     result_summary = models.CharField(max_length=500, blank=True)
+    flagged = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
@@ -87,6 +88,67 @@ class AIToolCall(UUIDModel):
 
     def __str__(self):
         return f"{self.tool} · {self.isp.name}"
+
+
+class AIGuardEvent(UUIDModel):
+    """Audit row for a blocked or suspicious input/output/tool attempt."""
+
+    DIRECTION = [("input", "Input"), ("output", "Output"), ("tool", "Tool")]
+    DECISION = [("blocked", "Blocked"), ("flagged", "Flagged"), ("redacted", "Redacted")]
+
+    isp = models.ForeignKey(
+        "tenants.Isp", on_delete=models.CASCADE, null=True, blank=True, related_name="ai_guard_events"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_guard_events",
+    )
+    conversation = models.ForeignKey(
+        AIConversation,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="guard_events",
+    )
+    direction = models.CharField(max_length=10, choices=DIRECTION)
+    decision = models.CharField(max_length=10, choices=DECISION)
+    reasons = models.CharField(max_length=300, blank=True)
+    excerpt = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.decision} {self.direction}: {self.reasons[:40]}"
+
+
+def record_guard_event(
+    *,
+    isp=None,
+    user=None,
+    conversation=None,
+    direction: str,
+    decision: str,
+    reasons: list[str] | None = None,
+    excerpt: str = "",
+) -> AIGuardEvent:
+    """Store a redacted audit row for a blocked, suspicious or redacted event."""
+    from apps.assistant.filters import redact_text
+
+    actor = user if getattr(user, "is_authenticated", False) else None
+    return AIGuardEvent.objects.create(
+        isp=isp,
+        user=actor,
+        conversation=conversation,
+        direction=direction,
+        decision=decision,
+        reasons=",".join(reasons or [])[:300],
+        excerpt=redact_text(str(excerpt or ""), max_length=240),
+    )
 
 
 class AIFeedback(UUIDModel):
